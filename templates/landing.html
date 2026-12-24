@@ -21,7 +21,7 @@
         </p>
         <div class="hero-actions">
             <a href="{{ url_for('register') }}" class="hero-btn">Create free account</a>
-            <a href="#features" class="hero-btn">See how it works</a>
+            <button type="button" class="hero-btn" id="how-it-works-btn">See how it works</button>
         </div>
         <div class="hero-dashboard">
             <div class="hero-dots">
@@ -98,4 +98,51 @@
     </div>
 </section>
 
+<div class="hero-modal" id="how-it-works-modal" role="dialog" aria-modal="true" aria-label="How Spendly works" hidden>
+    <div class="hero-modal-dialog">
+        <button type="button" class="hero-modal-close" aria-label="Close video">&times;</button>
+        <div class="hero-modal-video">
+            <iframe data-src="https://www.youtube.com/embed/M7lc1UVf-VE" title="How Spendly works" src="about:blank" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    var modal = document.getElementById('how-it-works-modal');
+    var openBtn = document.getElementById('how-it-works-btn');
+    var closeBtn = modal.querySelector('.hero-modal-close');
+    var frame = modal.querySelector('iframe');
+
+    function openModal() {
+        frame.src = frame.dataset.src;
+        modal.hidden = false;
+        document.body.style.overflow = 'hidden';
+        closeBtn.focus();
+    }
+
+    function closeModal() {
+        modal.hidden = true;
+        frame.src = 'about:blank';
+        document.body.style.overflow = '';
+        openBtn.focus();
+    }
+
+    openBtn.addEventListener('click', openModal);
+    closeBtn.addEventListener('click', closeModal);
+    modal.addEventListener('click', function (event) {
+        if (event.target === modal) {
+            closeModal();
+        }
+    });
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' && !modal.hidden) {
+            closeModal();
+        }
+    });
+})();
+</script>
 {% endblock %}

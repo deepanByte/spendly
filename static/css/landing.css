@@ -84,8 +84,10 @@
     font-weight: 600;
     line-height: 1;
     padding: 1.35rem 2.6rem;
+    border: none;
     border-radius: 0.8rem;
     text-decoration: none;
+    cursor: pointer;
     transition: background 0.2s ease;
 }
 
@@ -200,6 +202,70 @@
 .hero .hero-bar-food { width: 72%; background: #f0a23c; }
 .hero .hero-bar-travel { width: 48%; background: #4a90e2; }
 .hero .hero-bar-bills { width: 38%; background: #7b6fe0; }
+
+/* "See how it works" video modal */
+
+.hero-modal[hidden] {
+    display: none;
+}
+
+.hero-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+    background: rgba(17, 17, 17, 0.72);
+}
+
+.hero-modal-dialog {
+    position: relative;
+    width: min(900px, 100%);
+}
+
+.hero-modal-close {
+    position: absolute;
+    top: -3.25rem;
+    right: 0;
+    width: 2.5rem;
+    height: 2.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    border-radius: 50%;
+    background: rgba(17, 17, 17, 0.65);
+    color: #ffffff;
+    font-family: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-size: 1.7rem;
+    line-height: 1;
+    cursor: pointer;
+    transition: background 0.2s ease;
+}
+
+.hero-modal-close:hover {
+    background: #111111;
+}
+
+.hero-modal-video {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #000000;
+    border-radius: 0.75rem;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+.hero-modal-video iframe {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+}
 
 @media (max-width: 900px) {
     .hero {
