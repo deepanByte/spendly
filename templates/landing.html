@@ -98,6 +98,56 @@
     </div>
 </section>
 
+<button type="button" class="calc-fab" id="calculator-btn" aria-controls="calculator-panel" aria-expanded="false">
+    <svg class="calc-fab-icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false">
+        <rect x="3.25" y="1.75" width="13.5" height="16.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        <rect x="6" y="4.5" width="8" height="3" rx="0.9" fill="currentColor"/>
+        <circle cx="7" cy="11" r="1" fill="currentColor"/>
+        <circle cx="10" cy="11" r="1" fill="currentColor"/>
+        <circle cx="13" cy="11" r="1" fill="currentColor"/>
+        <circle cx="7" cy="14.5" r="1" fill="currentColor"/>
+        <circle cx="10" cy="14.5" r="1" fill="currentColor"/>
+        <circle cx="13" cy="14.5" r="1" fill="currentColor"/>
+    </svg>
+    Calculator
+</button>
+
+<div class="calc-popover" id="calculator-panel" role="dialog" aria-label="Calculator" tabindex="-1" hidden>
+    <div class="calc-header">
+        <span class="calc-title">Calculator</span>
+        <button type="button" class="calc-close" id="calc-close" aria-label="Close calculator">&times;</button>
+    </div>
+    <div class="calc-screen" aria-live="polite">
+        <div class="calc-expr" id="calc-expr"></div>
+        <div class="calc-result" id="calc-result">0</div>
+    </div>
+    <div class="calc-keys">
+        <button type="button" class="calc-key calc-key-fn calc-key-clear" data-action="clear">C</button>
+        <button type="button" class="calc-key calc-key-fn" data-action="backspace" aria-label="Backspace">&#9003;</button>
+        <button type="button" class="calc-key calc-key-fn" data-action="percent" aria-label="Percent">%</button>
+        <button type="button" class="calc-key calc-key-op" data-action="operator" data-value="/" aria-label="Divide">&divide;</button>
+
+        <button type="button" class="calc-key" data-action="digit" data-value="7">7</button>
+        <button type="button" class="calc-key" data-action="digit" data-value="8">8</button>
+        <button type="button" class="calc-key" data-action="digit" data-value="9">9</button>
+        <button type="button" class="calc-key calc-key-op" data-action="operator" data-value="*" aria-label="Multiply">&times;</button>
+
+        <button type="button" class="calc-key" data-action="digit" data-value="4">4</button>
+        <button type="button" class="calc-key" data-action="digit" data-value="5">5</button>
+        <button type="button" class="calc-key" data-action="digit" data-value="6">6</button>
+        <button type="button" class="calc-key calc-key-op" data-action="operator" data-value="-" aria-label="Subtract">&minus;</button>
+
+        <button type="button" class="calc-key" data-action="digit" data-value="1">1</button>
+        <button type="button" class="calc-key" data-action="digit" data-value="2">2</button>
+        <button type="button" class="calc-key" data-action="digit" data-value="3">3</button>
+        <button type="button" class="calc-key calc-key-op" data-action="operator" data-value="+" aria-label="Add">+</button>
+
+        <button type="button" class="calc-key calc-key-zero" data-action="digit" data-value="0">0</button>
+        <button type="button" class="calc-key" data-action="dot" aria-label="Decimal point">.</button>
+        <button type="button" class="calc-key calc-key-equals" data-action="equals" aria-label="Equals">=</button>
+    </div>
+</div>
+
 <div class="hero-modal" id="how-it-works-modal" role="dialog" aria-modal="true" aria-label="How Spendly works" hidden>
     <div class="hero-modal-dialog">
         <button type="button" class="hero-modal-close" aria-label="Close video">&times;</button>
@@ -143,6 +193,404 @@
             closeModal();
         }
     });
+})();
+
+(function () {
+    var calcBtn = document.getElementById('calculator-btn');
+    var calcPanel = document.getElementById('calculator-panel');
+    var calcClose = document.getElementById('calc-close');
+    var calcKeys = calcPanel.querySelector('.calc-keys');
+    var calcExprEl = document.getElementById('calc-expr');
+    var calcResultEl = document.getElementById('calc-result');
+
+    var MAX_DIGITS = 15;
+    var MAX_EXPR = 48;
+
+    var state = {
+        expr: '',
+        justEvaluated: false,
+        error: false,
+        lastExprDisplay: '',
+        lastResultRaw: '',
+        errorMessage: ''
+    };
+
+    function isOperator(ch) {
+        return ch === '+' || ch === '-' || ch === '*' || ch === '/';
+    }
+
+    function getCurrentNumber() {
+        var match = state.expr.match(/(\d+\.?\d*|\.\d+)$/);
+        return match ? match[0] : '';
+    }
+
+    function pretty(expression) {
+        return expression
+            .replace(/\*/g, ' × ')
+            .replace(/\//g, ' ÷ ')
+            .replace(/\+/g, ' + ')
+            .replace(/-/g, ' − ')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function formatNumber(value) {
+        if (!isFinite(value)) {
+            throw new Error('Invalid input');
+        }
+        var rounded = parseFloat(value.toPrecision(12));
+        if (rounded === 0) return '0';
+        if (Math.abs(rounded) >= 1e15) {
+            throw new Error('Number too large');
+        }
+        var text = String(rounded);
+        if (text.indexOf('e') !== -1) {
+            text = rounded.toFixed(12).replace(/0+$/, '').replace(/\.$/, '');
+        }
+        return text;
+    }
+
+    // Safe evaluator: handles + − × ÷ with normal precedence. No eval().
+    function evaluate(expression) {
+        var src = expression;
+        var pos = 0;
+
+        function peek() { return src.charAt(pos); }
+
+        function skipSpaces() {
+            while (peek() === ' ' || peek() === '\t') pos++;
+        }
+
+        function parseNumber() {
+            skipSpaces();
+            var start = pos;
+            while (/\d/.test(peek())) pos++;
+            if (peek() === '.') {
+                pos++;
+                while (/\d/.test(peek())) pos++;
+            }
+            var text = src.slice(start, pos);
+            if (text === '' || text === '.') {
+                throw new Error('Invalid input');
+            }
+            var value = parseFloat(text);
+            if (!isFinite(value)) {
+                throw new Error('Invalid input');
+            }
+            return value;
+        }
+
+        function parseFactor() {
+            skipSpaces();
+            if (peek() === '+') { pos++; return parseFactor(); }
+            if (peek() === '-') { pos++; return -parseFactor(); }
+            return parseNumber();
+        }
+
+        function parseTerm() {
+            var value = parseFactor();
+            for (;;) {
+                skipSpaces();
+                var ch = peek();
+                if (ch !== '*' && ch !== '/') break;
+                pos++;
+                var rhs = parseFactor();
+                if (ch === '/') {
+                    if (rhs === 0) throw new Error('Cannot divide by zero');
+                    value = value / rhs;
+                } else {
+                    value = value * rhs;
+                }
+            }
+            return value;
+        }
+
+        function parseExpression() {
+            var value = parseTerm();
+            for (;;) {
+                skipSpaces();
+                var ch = peek();
+                if (ch !== '+' && ch !== '-') break;
+                pos++;
+                var rhs = parseTerm();
+                value = ch === '+' ? value + rhs : value - rhs;
+            }
+            return value;
+        }
+
+        var result = parseExpression();
+        skipSpaces();
+        if (pos !== src.length) {
+            throw new Error('Invalid input');
+        }
+        if (!isFinite(result)) {
+            throw new Error('Invalid input');
+        }
+        return result;
+    }
+
+    function render() {
+        if (state.error) {
+            calcExprEl.textContent = state.lastExprDisplay;
+            calcResultEl.textContent = state.errorMessage;
+            calcResultEl.classList.add('calc-result-error');
+        } else if (state.justEvaluated) {
+            calcExprEl.textContent = state.lastExprDisplay;
+            calcResultEl.textContent = state.lastResultRaw;
+            calcResultEl.classList.remove('calc-result-error');
+        } else {
+            calcExprEl.textContent = state.expr ? pretty(state.expr) : '';
+            var current = getCurrentNumber();
+            calcResultEl.textContent = current === '' ? '0' : current;
+            calcResultEl.classList.remove('calc-result-error');
+        }
+        calcExprEl.scrollLeft = calcExprEl.scrollWidth;
+        calcResultEl.scrollLeft = calcResultEl.scrollWidth;
+    }
+
+    function resetAll() {
+        state.expr = '';
+        state.justEvaluated = false;
+        state.error = false;
+        state.lastExprDisplay = '';
+        state.lastResultRaw = '';
+        state.errorMessage = '';
+        render();
+    }
+
+    function handleDigit(digit) {
+        if (state.error) resetAll();
+        if (state.justEvaluated) {
+            state.expr = '';
+            state.justEvaluated = false;
+            state.lastExprDisplay = '';
+        }
+        var current = getCurrentNumber();
+        if (current.replace('.', '').length >= MAX_DIGITS) return;
+        if (state.expr.length >= MAX_EXPR) return;
+        if (current === '0') {
+            state.expr = state.expr.slice(0, -1) + digit;
+        } else {
+            state.expr += digit;
+        }
+        render();
+    }
+
+    function handleDot() {
+        if (state.error) resetAll();
+        if (state.justEvaluated) {
+            state.expr = '';
+            state.justEvaluated = false;
+            state.lastExprDisplay = '';
+        }
+        if (state.expr.length >= MAX_EXPR) return;
+        var current = getCurrentNumber();
+        if (current.indexOf('.') !== -1) return;
+        if (current === '') {
+            state.expr += '0.';
+        } else {
+            state.expr += '.';
+        }
+        render();
+    }
+
+    function handleOperator(op) {
+        if (state.error) {
+            resetAll();
+            return;
+        }
+        if (state.justEvaluated) {
+            state.expr = state.lastResultRaw + op;
+            state.justEvaluated = false;
+            state.lastExprDisplay = '';
+            render();
+            return;
+        }
+        if (state.expr === '') return;
+        var last = state.expr.slice(-1);
+        if (isOperator(last)) {
+            state.expr = state.expr.slice(0, -1) + op;
+            render();
+            return;
+        }
+        if (state.expr.length >= MAX_EXPR) return;
+        state.expr += op;
+        render();
+    }
+
+    function handlePercent() {
+        if (state.error) {
+            resetAll();
+            return;
+        }
+        if (state.justEvaluated) {
+            state.expr = state.lastResultRaw;
+            state.justEvaluated = false;
+            state.lastExprDisplay = '';
+        }
+        var match = state.expr.match(/(\d+\.?\d*|\.\d+)$/);
+        if (!match) return;
+        var number = parseFloat(match[0]);
+        if (!isFinite(number)) return;
+        var prefix = state.expr.slice(0, match.index);
+        var opMatch = prefix.match(/([+\-*/])\s*$/);
+        var value;
+        if (opMatch && (opMatch[1] === '+' || opMatch[1] === '-')) {
+            var leftExpr = prefix.slice(0, -1).trim();
+            var leftValue = null;
+            if (leftExpr !== '' && !isOperator(leftExpr.slice(-1))) {
+                try { leftValue = evaluate(leftExpr); } catch (err) { leftValue = null; }
+            }
+            value = (leftValue !== null && isFinite(leftValue))
+                ? leftValue * (number / 100)
+                : number / 100;
+        } else {
+            value = number / 100;
+        }
+        try {
+            state.expr = prefix + formatNumber(value);
+        } catch (err) {
+            return;
+        }
+        render();
+    }
+
+    function handleBackspace() {
+        if (state.error) {
+            resetAll();
+            return;
+        }
+        if (state.justEvaluated) {
+            resetAll();
+            return;
+        }
+        if (state.expr === '') return;
+        state.expr = state.expr.slice(0, -1);
+        render();
+    }
+
+    function handleClear() {
+        resetAll();
+    }
+
+    function handleEquals() {
+        if (state.error) {
+            resetAll();
+            return;
+        }
+        if (state.justEvaluated) return;
+        if (state.expr === '' || isOperator(state.expr.slice(-1))) return;
+        var expression = state.expr;
+        try {
+            var value = evaluate(expression);
+            state.lastResultRaw = formatNumber(value);
+            state.lastExprDisplay = pretty(expression) + ' =';
+            state.justEvaluated = true;
+            state.error = false;
+            state.errorMessage = '';
+        } catch (err) {
+            state.error = true;
+            state.errorMessage = (err && err.message === 'Cannot divide by zero')
+                ? 'Cannot divide by zero'
+                : 'Invalid input';
+            state.lastExprDisplay = pretty(expression) + ' =';
+            state.lastResultRaw = '';
+            state.justEvaluated = false;
+        }
+        render();
+    }
+
+    function performAction(action, value) {
+        if (action === 'digit') handleDigit(value);
+        else if (action === 'dot') handleDot();
+        else if (action === 'operator') handleOperator(value);
+        else if (action === 'percent') handlePercent();
+        else if (action === 'clear') handleClear();
+        else if (action === 'backspace') handleBackspace();
+        else if (action === 'equals') handleEquals();
+    }
+
+    function openCalculator() {
+        calcPanel.hidden = false;
+        calcBtn.setAttribute('aria-expanded', 'true');
+        calcPanel.focus({ preventScroll: true });
+        render();
+    }
+
+    function closeCalculator() {
+        if (calcPanel.hidden) return;
+        calcPanel.hidden = true;
+        calcBtn.setAttribute('aria-expanded', 'false');
+        calcBtn.focus({ preventScroll: true });
+    }
+
+    calcBtn.addEventListener('click', function () {
+        if (calcPanel.hidden) {
+            openCalculator();
+        } else {
+            closeCalculator();
+        }
+    });
+
+    calcClose.addEventListener('click', closeCalculator);
+
+    calcKeys.addEventListener('click', function (event) {
+        var key = event.target.closest ? event.target.closest('.calc-key') : null;
+        if (!key) return;
+        performAction(key.getAttribute('data-action'), key.getAttribute('data-value'));
+        if (event.detail !== 0) key.blur();
+    });
+
+    document.addEventListener('click', function (event) {
+        if (calcPanel.hidden) return;
+        if (calcPanel.contains(event.target) || calcBtn.contains(event.target)) return;
+        closeCalculator();
+    });
+
+    document.addEventListener('keydown', function (event) {
+        if (calcPanel.hidden) return;
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+
+        var key = event.key;
+        var target = event.target;
+        var onButton = target && target.closest && target.closest('.calc-key, .calc-close');
+
+        if (key === 'Escape') {
+            closeCalculator();
+            return;
+        }
+
+        // Let a focused calculator button activate naturally.
+        if (onButton && (key === 'Enter' || key === ' ')) return;
+
+        if (/^[0-9]$/.test(key)) {
+            event.preventDefault();
+            handleDigit(key);
+        } else if (key === '.') {
+            event.preventDefault();
+            handleDot();
+        } else if (key === '+' || key === '-' || key === '*' || key === '/') {
+            event.preventDefault();
+            handleOperator(key);
+        } else if (key === 'x' || key === 'X') {
+            event.preventDefault();
+            handleOperator('*');
+        } else if (key === '%') {
+            event.preventDefault();
+            handlePercent();
+        } else if (key === 'Enter' || key === '=') {
+            event.preventDefault();
+            handleEquals();
+        } else if (key === 'Backspace') {
+            event.preventDefault();
+            handleBackspace();
+        } else if (key === 'Delete' || key === 'c' || key === 'C') {
+            event.preventDefault();
+            handleClear();
+        }
+    });
+
+    render();
 })();
 </script>
 {% endblock %}
