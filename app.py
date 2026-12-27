@@ -32,6 +32,12 @@ def privacy():
     return render_template("privacy.html")
 
 
+@app.route("/challenges")
+def nospend_challenge():
+    # Frontend-only preview page. Challenge data lives in the browser (localStorage).
+    return render_template("challenges.html")
+
+
 # ------------------------------------------------------------------ #
 # Placeholder routes — students will implement these                  #
 # ------------------------------------------------------------------ #

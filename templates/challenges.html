@@ -1,0 +1,238 @@
+{% extends "base.html" %}
+
+{% block title %}No-Spend Challenge — Spendly{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/challenges.css') }}">
+{% endblock %}
+
+{% block content %}
+
+<div class="np-app" id="np-app">
+
+    <aside class="np-sidebar" aria-label="Challenge navigation">
+        <div class="np-side-brand">
+            <span class="np-side-brand-icon"><i data-lucide="trophy"></i></span>
+            <div>
+                <strong>Spendly</strong>
+                <span>No-Spend Challenge</span>
+            </div>
+        </div>
+        <nav class="np-side-nav">
+            <span class="np-side-label">Dashboard</span>
+            <button type="button" class="np-side-link np-side-main is-active" data-tab="overview">
+                <i data-lucide="trophy"></i><span>No-Spend Challenge</span>
+            </button>
+            <button type="button" class="np-side-link" data-tab="calendar">
+                <i data-lucide="calendar-days"></i><span>Calendar</span>
+            </button>
+            <button type="button" class="np-side-link" data-tab="insights">
+                <i data-lucide="chart-column"></i><span>Insights</span>
+            </button>
+            <button type="button" class="np-side-link" data-tab="achievements">
+                <i data-lucide="award"></i><span>Achievements</span>
+            </button>
+        </nav>
+        <div class="np-side-foot">
+            <a href="{{ url_for('landing') }}"><i data-lucide="house"></i> Back to Spendly</a>
+        </div>
+    </aside>
+
+    <div class="np-content">
+        <div class="np-skeleton" id="np-loading" aria-hidden="true">
+            <div class="np-skel np-skel-head"></div>
+            <div class="np-skel-row">
+                <div class="np-skel np-skel-stat"></div>
+                <div class="np-skel np-skel-stat"></div>
+                <div class="np-skel np-skel-stat"></div>
+                <div class="np-skel np-skel-stat"></div>
+            </div>
+            <div class="np-skel np-skel-hero"></div>
+        </div>
+
+        <div id="np-main" hidden>
+            <section class="np-panel" data-panel="overview">
+                <div id="np-overview-head"></div>
+                <div id="np-stats" class="np-stats-grid"></div>
+                <div id="np-active"></div>
+                <section id="np-choices-section">
+                    <div class="np-section-head">
+                        <div>
+                            <h2 class="np-section-title">Choose your challenge</h2>
+                            <p class="np-section-sub">Pick a duration that fits you. You can change the name, target and rules in the setup.</p>
+                        </div>
+                    </div>
+                    <div class="np-choices-grid" id="np-choices"></div>
+                </section>
+            </section>
+
+            <section class="np-panel" data-panel="calendar" hidden>
+                <div id="np-calendar"></div>
+            </section>
+
+            <section class="np-panel" data-panel="insights" hidden>
+                <div id="np-insights"></div>
+            </section>
+
+            <section class="np-panel" data-panel="achievements" hidden>
+                <div id="np-achievements"></div>
+            </section>
+        </div>
+    </div>
+</div>
+
+<!-- Challenge setup modal -->
+<div class="np-modal" id="np-setup-modal" role="dialog" aria-modal="true" aria-labelledby="np-setup-title" hidden>
+    <div class="np-modal-dialog">
+        <button type="button" class="np-modal-close" data-close-modal aria-label="Close"><i data-lucide="x"></i></button>
+        <span class="np-eyebrow"><i data-lucide="target"></i> New challenge</span>
+        <h2 class="np-modal-title" id="np-setup-title">Set up your challenge</h2>
+        <p class="np-modal-sub">Small rules, clear target. Essential spending on food, medicine, education, rent and transport is always allowed.</p>
+
+        <form id="np-setup-form" novalidate>
+            <div class="np-form-error" id="np-setup-error" role="alert" hidden></div>
+
+            <div class="np-field">
+                <label for="np-setup-name">Challenge name</label>
+                <input type="text" id="np-setup-name" class="form-input" maxlength="60" placeholder="My No-Spend Challenge" autocomplete="off" required>
+            </div>
+
+            <div class="np-form-grid">
+                <div class="np-field">
+                    <label for="np-setup-days">Duration (days)</label>
+                    <input type="number" id="np-setup-days" class="form-input" min="1" max="365" step="1" required>
+                </div>
+                <div class="np-field">
+                    <label for="np-setup-start">Start date</label>
+                    <input type="date" id="np-setup-start" class="form-input" required>
+                </div>
+            </div>
+
+            <div class="np-form-grid">
+                <div class="np-field">
+                    <label for="np-setup-target">Savings target (₹)</label>
+                    <input type="number" id="np-setup-target" class="form-input" min="1" step="0.01" placeholder="5000" required>
+                </div>
+                <div class="np-field">
+                    <label for="np-setup-baseline">Usual weekly spend (₹) <span>(optional)</span></label>
+                    <input type="number" id="np-setup-baseline" class="form-input" min="0" step="0.01" placeholder="1500">
+                </div>
+            </div>
+
+            <fieldset class="np-fieldset">
+                <legend>Restricted expense categories</legend>
+                <p class="np-help">Pick the categories you want to pause. Select at least one.</p>
+                <div class="np-check-grid" id="np-setup-categories"></div>
+                <div class="np-field">
+                    <label for="np-setup-custom-cats">Add your own <span>(comma separated, optional)</span></label>
+                    <input type="text" id="np-setup-custom-cats" class="form-input" maxlength="160" placeholder="Hobbies, Gadgets" autocomplete="off">
+                </div>
+            </fieldset>
+
+            <div class="np-field">
+                <label for="np-setup-rules">Custom personal rules <span>(optional)</span></label>
+                <textarea id="np-setup-rules" class="form-input np-textarea" rows="3" maxlength="1000" placeholder="One rule per line. Example: Wait 24 hours before buying anything over ₹500"></textarea>
+            </div>
+
+            <label class="np-switch">
+                <input type="checkbox" id="np-setup-rest" checked>
+                <span class="np-switch-ui" aria-hidden="true"></span>
+                <span class="np-switch-text">Allow rest days <small>Rest days appear yellow. They protect your streak and do not count as a failure.</small></span>
+            </label>
+
+            <div class="np-modal-actions">
+                <button type="button" class="btn-ghost np-btn" data-close-modal>Cancel</button>
+                <button type="submit" class="btn-primary np-btn" id="np-setup-submit"><i data-lucide="sparkles"></i> Start Now</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Daily check-in modal -->
+<div class="np-modal" id="np-checkin-modal" role="dialog" aria-modal="true" aria-labelledby="np-checkin-title" hidden>
+    <div class="np-modal-dialog">
+        <button type="button" class="np-modal-close" data-close-modal aria-label="Close"><i data-lucide="x"></i></button>
+        <span class="np-eyebrow"><i data-lucide="calendar-check"></i> Daily check-in</span>
+        <h2 class="np-modal-title" id="np-checkin-title">Daily Check-in</h2>
+        <p class="np-modal-sub" id="np-checkin-date"></p>
+
+        <form id="np-checkin-form" novalidate>
+            <div class="np-form-error" id="np-checkin-error" role="alert" hidden></div>
+
+            <p class="np-question">Did you avoid unnecessary spending today?</p>
+            <div class="np-outcomes">
+                <label class="np-outcome np-outcome-yes">
+                    <input type="radio" name="outcome" value="success">
+                    <span class="np-outcome-icon"><i data-lucide="check"></i></span>
+                    <span class="np-outcome-text"><strong>Yes, I stayed on track!</strong><small>No unnecessary spending today.</small></span>
+                </label>
+                <label class="np-outcome np-outcome-no">
+                    <input type="radio" name="outcome" value="failed">
+                    <span class="np-outcome-icon"><i data-lucide="x"></i></span>
+                    <span class="np-outcome-text"><strong>No, I made an unnecessary purchase.</strong><small>Be honest — one slip is okay.</small></span>
+                </label>
+                <label class="np-outcome np-outcome-rest" id="np-rest-option">
+                    <input type="radio" name="outcome" value="rest">
+                    <span class="np-outcome-icon"><i data-lucide="clock"></i></span>
+                    <span class="np-outcome-text"><strong>It is a planned rest day.</strong><small>Allowed rest days protect your streak.</small></span>
+                </label>
+            </div>
+
+            <div class="np-form-grid">
+                <div class="np-field" id="np-saved-field">
+                    <label for="np-checkin-saved">Amount saved today (₹)</label>
+                    <input type="number" id="np-checkin-saved" class="form-input" min="0" step="0.01" placeholder="0">
+                </div>
+                <div class="np-field" id="np-spent-field" hidden>
+                    <label for="np-checkin-spent">Amount spent (₹) <span>(optional)</span></label>
+                    <input type="number" id="np-checkin-spent" class="form-input" min="0" step="0.01" placeholder="0">
+                </div>
+                <div class="np-field" id="np-cat-field">
+                    <label for="np-checkin-category">Category you saved in <span>(optional)</span></label>
+                    <select id="np-checkin-category" class="form-input"></select>
+                </div>
+            </div>
+
+            <div class="np-field">
+                <label for="np-checkin-note">Daily notes <span>(optional)</span></label>
+                <textarea id="np-checkin-note" class="form-input np-textarea" rows="3" maxlength="500" placeholder="What helped you today? What was hard?"></textarea>
+            </div>
+
+            <div class="np-modal-actions">
+                <button type="button" class="btn-ghost np-btn" data-close-modal>Cancel</button>
+                <button type="submit" class="btn-primary np-btn" id="np-checkin-submit"><i data-lucide="circle-check"></i> Submit Check-in</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Calendar day details popup -->
+<div class="np-modal np-modal-sm" id="np-day-modal" role="dialog" aria-modal="true" aria-labelledby="np-day-title" hidden>
+    <div class="np-modal-dialog">
+        <button type="button" class="np-modal-close" data-close-modal aria-label="Close"><i data-lucide="x"></i></button>
+        <span class="np-pill" id="np-day-pill"></span>
+        <h2 class="np-modal-title np-day-title" id="np-day-title"></h2>
+        <div id="np-day-body"></div>
+    </div>
+</div>
+
+<!-- Check-in result animation -->
+<div class="np-anim" id="np-anim" hidden>
+    <div class="np-anim-card" role="status" aria-live="polite">
+        <span class="np-anim-ring" aria-hidden="true"></span>
+        <span class="np-anim-icon" id="np-anim-icon"></span>
+        <strong id="np-anim-title"></strong>
+        <span id="np-anim-text" class="np-anim-text"></span>
+    </div>
+</div>
+
+<canvas class="np-confetti" id="np-confetti" aria-hidden="true" hidden></canvas>
+
+<div class="np-toasts" id="np-toasts" aria-live="polite" aria-atomic="false"></div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js"></script>
+<script src="{{ url_for('static', filename='js/challenges.js') }}"></script>
+{% endblock %}
