@@ -1,0 +1,185 @@
+{% extends "base.html" %}
+
+{% block title %}Daily Spending Streak — Spendly{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/challenges.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/streak.css') }}">
+{% endblock %}
+
+{% block content %}
+
+<div class="np-app ds-app" id="ds-app">
+
+    <aside class="np-sidebar" aria-label="Daily Streak navigation">
+        <div class="np-side-brand">
+            <span class="np-side-brand-icon"><i data-lucide="flame"></i></span>
+            <div>
+                <strong>Spendly</strong>
+                <span>Daily Streak</span>
+            </div>
+        </div>
+        <nav class="np-side-nav">
+            <span class="np-side-label">Daily Streak</span>
+            <a href="#ds-overview" class="np-side-link is-active" data-ds-nav="overview" aria-current="location">
+                <i data-lucide="flame"></i><span>Daily Streak</span>
+            </a>
+            <a href="#ds-calendar" class="np-side-link" data-ds-nav="calendar">
+                <i data-lucide="calendar-days"></i><span>Calendar</span>
+            </a>
+            <a href="#ds-weekly" class="np-side-link" data-ds-nav="weekly">
+                <i data-lucide="chart-column"></i><span>Weekly Performance</span>
+            </a>
+            <a href="#ds-achievements" class="np-side-link" data-ds-nav="achievements">
+                <i data-lucide="award"></i><span>Achievements</span>
+            </a>
+            <span class="np-side-label np-side-label-gap">Explore</span>
+            <a href="{{ url_for('nospend_challenge') }}" class="np-side-link">
+                <i data-lucide="trophy"></i><span>No-Spend Challenge</span>
+            </a>
+        </nav>
+        <div class="np-side-foot">
+            <a href="{{ url_for('landing') }}"><i data-lucide="house"></i> Back to Spendly</a>
+        </div>
+    </aside>
+
+    <div class="np-content">
+        <div class="np-skeleton" id="ds-loading" aria-hidden="true">
+            <div class="np-skel np-skel-head"></div>
+            <div class="np-skel-row">
+                <div class="np-skel np-skel-stat"></div>
+                <div class="np-skel np-skel-stat"></div>
+                <div class="np-skel np-skel-stat"></div>
+                <div class="np-skel np-skel-stat"></div>
+            </div>
+            <div class="np-skel np-skel-hero"></div>
+        </div>
+
+        <div id="ds-main" hidden>
+            <section id="ds-overview" class="ds-section ds-section-first"></section>
+            <section id="ds-stats" class="np-stats-grid ds-stats-row" aria-label="Streak statistics"></section>
+            <section id="ds-budget" class="ds-section" aria-label="Daily spending goal"></section>
+            <section id="ds-calendar" class="ds-section" aria-label="Streak calendar"></section>
+            <section id="ds-weekly" class="ds-section" aria-label="Weekly performance"></section>
+            <section id="ds-milestones" class="ds-section" aria-label="Streak milestones"></section>
+            <section id="ds-achievements" class="ds-section" aria-label="Achievements"></section>
+        </div>
+    </div>
+</div>
+
+<!-- Daily budget modal -->
+<div class="np-modal np-modal-sm" id="ds-budget-modal" role="dialog" aria-modal="true" aria-labelledby="ds-budget-title" hidden>
+    <div class="np-modal-dialog">
+        <button type="button" class="np-modal-close" data-close-modal aria-label="Close"><i data-lucide="x"></i></button>
+        <span class="np-eyebrow"><i data-lucide="wallet"></i> Daily budget</span>
+        <h2 class="np-modal-title" id="ds-budget-title">Edit daily spending limit</h2>
+        <p class="np-modal-sub">Set the amount you want to stay under each day. Essential spending on rent, medicine and education never counts toward this limit.</p>
+
+        <form id="ds-budget-form" novalidate>
+            <div class="np-form-error" id="ds-budget-error" role="alert" hidden></div>
+
+            <div class="np-field">
+                <label for="ds-budget-limit">Daily spending limit (₹)</label>
+                <input type="number" id="ds-budget-limit" class="form-input" min="1" step="0.01" inputmode="decimal" placeholder="500" autocomplete="off" required>
+            </div>
+
+            <div class="ds-chips" aria-label="Quick amounts">
+                <button type="button" class="ds-chip" data-ds-budget="200">₹200</button>
+                <button type="button" class="ds-chip" data-ds-budget="300">₹300</button>
+                <button type="button" class="ds-chip" data-ds-budget="500">₹500</button>
+                <button type="button" class="ds-chip" data-ds-budget="750">₹750</button>
+                <button type="button" class="ds-chip" data-ds-budget="1000">₹1,000</button>
+            </div>
+
+            <div class="np-modal-actions">
+                <button type="button" class="btn-ghost np-btn" data-close-modal>Cancel</button>
+                <button type="submit" class="btn-primary np-btn" id="ds-budget-submit"><i data-lucide="check"></i> Save Budget</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Daily check-in modal -->
+<div class="np-modal" id="ds-checkin-modal" role="dialog" aria-modal="true" aria-labelledby="ds-checkin-title" hidden>
+    <div class="np-modal-dialog">
+        <button type="button" class="np-modal-close" data-close-modal aria-label="Close"><i data-lucide="x"></i></button>
+        <span class="np-eyebrow"><i data-lucide="calendar-check"></i> Daily check-in</span>
+        <h2 class="np-modal-title" id="ds-checkin-title">How did you manage your spending today?</h2>
+        <p class="np-modal-sub" id="ds-checkin-date"></p>
+
+        <form id="ds-checkin-form" novalidate>
+            <div class="np-form-error" id="ds-checkin-error" role="alert" hidden></div>
+
+            <div class="ds-ci-summary" aria-live="polite">
+                <div class="ds-ci-tile" id="ds-ci-tile-spent">
+                    <span id="ds-ci-spent-label">Today's spending</span>
+                    <strong id="ds-ci-spent">₹0</strong>
+                </div>
+                <div class="ds-ci-tile">
+                    <span>Daily limit</span>
+                    <strong id="ds-ci-limit">₹500</strong>
+                </div>
+                <div class="ds-ci-tile" id="ds-ci-tile-remaining">
+                    <span>Remaining budget</span>
+                    <strong id="ds-ci-remaining">₹500</strong>
+                </div>
+            </div>
+
+            <div class="np-form-grid">
+                <div class="np-field">
+                    <label for="ds-checkin-spent" id="ds-checkin-spent-label">Today's spending (₹)</label>
+                    <input type="number" id="ds-checkin-spent" class="form-input" min="0" step="0.01" inputmode="decimal" placeholder="320" autocomplete="off" required>
+                </div>
+                <div class="np-field">
+                    <label for="ds-checkin-essential">Essential expenses (₹) <span>(optional)</span></label>
+                    <input type="number" id="ds-checkin-essential" class="form-input" min="0" step="0.01" inputmode="decimal" placeholder="0" autocomplete="off">
+                </div>
+            </div>
+
+            <p class="ds-ci-hint"><i data-lucide="info"></i><span>Enter eligible spending only. Rent, medicine and education do not count toward your limit and do not break your streak.</span></p>
+
+            <p class="np-question">Did you stay within your budget?</p>
+            <div class="np-outcomes">
+                <label class="np-outcome np-outcome-yes">
+                    <input type="radio" name="outcome" value="success">
+                    <span class="np-outcome-icon"><i data-lucide="check"></i></span>
+                    <span class="np-outcome-text"><strong>I stayed within my budget.</strong><small>My eligible spending is at or under the daily limit.</small></span>
+                </label>
+                <label class="np-outcome np-outcome-no">
+                    <input type="radio" name="outcome" value="failed">
+                    <span class="np-outcome-icon"><i data-lucide="x"></i></span>
+                    <span class="np-outcome-text"><strong>I exceeded my budget.</strong><small>My eligible spending is over the daily limit.</small></span>
+                </label>
+            </div>
+
+            <div class="np-field">
+                <label for="ds-checkin-note">Daily notes <span>(optional)</span></label>
+                <textarea id="ds-checkin-note" class="form-input np-textarea" rows="3" maxlength="500" placeholder="What helped you stay on track today? What was hard?"></textarea>
+            </div>
+
+            <div class="np-modal-actions">
+                <button type="button" class="btn-ghost np-btn" data-close-modal>Cancel</button>
+                <button type="submit" class="btn-primary np-btn" id="ds-checkin-submit"><i data-lucide="circle-check"></i> Submit Check-in</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Calendar day details popup -->
+<div class="np-modal np-modal-sm" id="ds-day-modal" role="dialog" aria-modal="true" aria-labelledby="ds-day-title" hidden>
+    <div class="np-modal-dialog">
+        <button type="button" class="np-modal-close" data-close-modal aria-label="Close"><i data-lucide="x"></i></button>
+        <span class="np-pill" id="ds-day-pill"></span>
+        <h2 class="np-modal-title np-day-title" id="ds-day-title"></h2>
+        <div id="ds-day-body"></div>
+    </div>
+</div>
+
+<div class="np-toasts" id="ds-toasts" aria-live="polite" aria-atomic="false"></div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js"></script>
+<script src="{{ url_for('static', filename='js/streak.js') }}"></script>
+{% endblock %}

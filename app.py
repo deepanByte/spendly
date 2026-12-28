@@ -38,6 +38,12 @@ def nospend_challenge():
     return render_template("challenges.html")
 
 
+@app.route("/streak")
+def daily_streak():
+    # Frontend-only preview page. Streak data lives in the browser (localStorage).
+    return render_template("streak.html")
+
+
 # ------------------------------------------------------------------ #
 # Placeholder routes — students will implement these                  #
 # ------------------------------------------------------------------ #
