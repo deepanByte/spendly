@@ -44,6 +44,12 @@ def daily_streak():
     return render_template("streak.html")
 
 
+@app.route("/split")
+def split_expenses():
+    # Frontend-only preview page. Group and expense data lives in the browser (localStorage).
+    return render_template("split.html")
+
+
 # ------------------------------------------------------------------ #
 # Placeholder routes — students will implement these                  #
 # ------------------------------------------------------------------ #

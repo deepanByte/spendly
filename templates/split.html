@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+
+{% block title %}Split Expenses — Spendly{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/challenges.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/split.css') }}">
+{% endblock %}
+
+{% block content %}
+
+<div class="np-app sp-app" id="sp-app">
+
+    <aside class="np-sidebar" aria-label="Split Expenses navigation">
+        <div class="np-side-brand">
+            <span class="np-side-brand-icon"><i data-lucide="users"></i></span>
+            <div>
+                <strong>Spendly</strong>
+                <span>Split Expenses</span>
+            </div>
+        </div>
+
+        <div class="sp-side-groups">
+            <div class="sp-side-head">
+                <span class="np-side-label">Your groups</span>
+            </div>
+            <div class="sp-group-list" id="sp-group-list"></div>
+            <button type="button" class="btn-primary np-btn sp-new-group-btn" id="sp-new-group">
+                <i data-lucide="plus"></i> New Group
+            </button>
+        </div>
+
+        <nav class="np-side-nav">
+            <span class="np-side-label sp-side-gap">Explore</span>
+            <a href="{{ url_for('daily_streak') }}" class="np-side-link">
+                <i data-lucide="flame"></i><span>Daily Streak</span>
+            </a>
+            <a href="{{ url_for('nospend_challenge') }}" class="np-side-link">
+                <i data-lucide="trophy"></i><span>No-Spend Challenge</span>
+            </a>
+        </nav>
+
+        <div class="np-side-foot">
+            <a href="{{ url_for('landing') }}"><i data-lucide="house"></i> Back to Spendly</a>
+        </div>
+    </aside>
+
+    <div class="np-content">
+        <div id="sp-main"></div>
+    </div>
+</div>
+
+<!-- Create group modal -->
+<div class="np-modal" id="sp-group-modal" role="dialog" aria-modal="true" aria-labelledby="sp-group-title" hidden>
+    <div class="np-modal-dialog">
+        <button type="button" class="np-modal-close" data-close-modal aria-label="Close"><i data-lucide="x"></i></button>
+        <span class="np-eyebrow"><i data-lucide="users"></i> New group</span>
+        <h2 class="np-modal-title" id="sp-group-title">Create an expense group</h2>
+        <p class="np-modal-sub">Give the group a name and add the people who share expenses. Every member gets an equal share of the total.</p>
+
+        <form id="sp-group-form" novalidate>
+            <div class="np-form-error" id="sp-group-error" role="alert" hidden></div>
+
+            <div class="np-field">
+                <label for="sp-group-name">Group name</label>
+                <input type="text" id="sp-group-name" class="form-input" maxlength="50" placeholder="Goa Trip" autocomplete="off" required>
+            </div>
+
+            <div class="np-field">
+                <label for="sp-group-member-input">Members</label>
+                <div class="sp-builder">
+                    <input type="text" id="sp-group-member-input" class="form-input" maxlength="40" placeholder="Type a name, e.g. Rahul" autocomplete="off">
+                    <button type="button" class="np-btn-quiet sp-builder-add" id="sp-group-member-add">
+                        <i data-lucide="plus"></i> Add
+                    </button>
+                </div>
+                <div class="np-form-error sp-inline-error" id="sp-group-member-error" role="alert" hidden></div>
+                <div class="sp-chips" id="sp-group-chips" aria-live="polite"></div>
+                <p class="sp-builder-hint">Add at least 2 members. Press Enter to add a name quickly.</p>
+            </div>
+
+            <div class="np-modal-actions">
+                <button type="button" class="btn-ghost np-btn" data-close-modal>Cancel</button>
+                <button type="submit" class="btn-primary np-btn" id="sp-group-submit"><i data-lucide="sparkles"></i> Create Group</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Add member modal -->
+<div class="np-modal np-modal-sm" id="sp-member-modal" role="dialog" aria-modal="true" aria-labelledby="sp-member-modal-title" hidden>
+    <div class="np-modal-dialog">
+        <button type="button" class="np-modal-close" data-close-modal aria-label="Close"><i data-lucide="x"></i></button>
+        <span class="np-eyebrow"><i data-lucide="user-plus"></i> Group member</span>
+        <h2 class="np-modal-title" id="sp-member-modal-title">Add a member</h2>
+        <p class="np-modal-sub" id="sp-member-modal-sub">New members get an equal share of all group expenses.</p>
+
+        <form id="sp-member-form" novalidate>
+            <div class="np-form-error" id="sp-member-error" role="alert" hidden></div>
+
+            <div class="np-field">
+                <label for="sp-member-name">Member name</label>
+                <input type="text" id="sp-member-name" class="form-input" maxlength="40" placeholder="e.g. Neha" autocomplete="off" required>
+            </div>
+
+            <div class="np-modal-actions">
+                <button type="button" class="btn-ghost np-btn" data-close-modal>Cancel</button>
+                <button type="submit" class="btn-primary np-btn" id="sp-member-submit"><i data-lucide="user-plus"></i> Add Member</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Add / edit expense modal -->
+<div class="np-modal" id="sp-expense-modal" role="dialog" aria-modal="true" aria-labelledby="sp-expense-modal-title" hidden>
+    <div class="np-modal-dialog">
+        <button type="button" class="np-modal-close" data-close-modal aria-label="Close"><i data-lucide="x"></i></button>
+        <span class="np-eyebrow"><i data-lucide="receipt"></i> Shared expense</span>
+        <h2 class="np-modal-title" id="sp-expense-modal-title">Add expense</h2>
+        <p class="np-modal-sub">Record who paid and how much. The group total, shares and settlements update at once.</p>
+
+        <form id="sp-expense-form" novalidate>
+            <div class="np-form-error" id="sp-expense-error" role="alert" hidden></div>
+
+            <div class="np-field">
+                <label for="sp-expense-title">Expense title</label>
+                <input type="text" id="sp-expense-title" class="form-input" maxlength="80" placeholder="e.g. Groceries" autocomplete="off" required>
+            </div>
+
+            <div class="np-form-grid">
+                <div class="np-field">
+                    <label for="sp-expense-amount">Amount (₹)</label>
+                    <input type="number" id="sp-expense-amount" class="form-input" min="0.01" step="0.01" inputmode="decimal" placeholder="500" autocomplete="off" required>
+                </div>
+                <div class="np-field">
+                    <label for="sp-expense-payer">Paid by</label>
+                    <select id="sp-expense-payer" class="form-input" required></select>
+                </div>
+            </div>
+
+            <div class="np-field">
+                <label for="sp-expense-date">Date</label>
+                <input type="date" id="sp-expense-date" class="form-input" required>
+            </div>
+
+            <div class="np-field">
+                <label for="sp-expense-note">Description <span>(optional)</span></label>
+                <textarea id="sp-expense-note" class="form-input np-textarea" rows="2" maxlength="200" placeholder="e.g. Weekly groceries for the apartment"></textarea>
+            </div>
+
+            <div class="np-modal-actions">
+                <button type="button" class="btn-ghost np-btn" data-close-modal>Cancel</button>
+                <button type="submit" class="btn-primary np-btn" id="sp-expense-submit"><i data-lucide="check"></i> Add Expense</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Confirmation dialog -->
+<div class="np-modal np-modal-sm" id="sp-confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="sp-confirm-title" aria-describedby="sp-confirm-text" hidden>
+    <div class="np-modal-dialog">
+        <button type="button" class="np-modal-close" data-close-modal aria-label="Close"><i data-lucide="x"></i></button>
+        <span class="np-eyebrow sp-confirm-eyebrow"><i data-lucide="triangle-alert"></i> Please confirm</span>
+        <h2 class="np-modal-title" id="sp-confirm-title"></h2>
+        <p class="sp-confirm-text" id="sp-confirm-text"></p>
+        <div class="np-modal-actions">
+            <button type="button" class="btn-ghost np-btn" id="sp-confirm-cancel" data-close-modal>Cancel</button>
+            <button type="button" class="btn-primary np-btn sp-btn-danger" id="sp-confirm-ok"></button>
+        </div>
+    </div>
+</div>
+
+<div class="np-toasts" id="sp-toasts" aria-live="polite" aria-atomic="false"></div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js"></script>
+<script src="{{ url_for('static', filename='js/split.js') }}"></script>
+{% endblock %}
