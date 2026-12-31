@@ -448,7 +448,7 @@
 
     function settlementsCard(group, data) {
         var headPill;
-        if (!data.count) {
+        if (!data.count && !data.pending.length) {
             headPill = '<span class="np-pill np-pill-grey"><i data-lucide="clock"></i> Nothing to settle</span>';
         } else if (data.pending.length) {
             headPill = '<span class="np-pill np-pill-amber"><i data-lucide="clock"></i> ' + data.pending.length + ' pending</span>';
@@ -457,7 +457,7 @@
         }
 
         var body = '';
-        if (!data.count) {
+        if (!data.count && !data.pending.length) {
             body = '<div class="np-empty np-empty-inline sp-empty-tight">' +
                 '<span class="np-empty-icon"><i data-lucide="hand-coins"></i></span>' +
                 '<h3>No expenses to settle yet</h3>' +
@@ -509,11 +509,11 @@
                 '<ul class="sp-done-list">' + doneRows + '</ul>';
         }
 
-        body += '<p class="sp-formula"><i data-lucide="info"></i><span>Equal share = total expenses \u00F7 number of members. Balance = amount paid \u2212 equal share. Spendly nets every expense across the whole group, then matches debtors and creditors in the fewest practical transfers.</span></p>';
+        body += '<p class="sp-formula"><i data-lucide="info"></i><span>Equal share = total expenses \u00F7 number of members. Balance = amount paid \u2212 equal share. Spendly nets every expense across the whole group, then matches debtors and creditors to clear every balance in at most (members \u2212 1) transfers.</span></p>';
 
         return '<div class="np-card sp-settle-card">' +
             '<div class="sp-card-head">' +
-            '<div><h2 class="np-card-title">Settlement suggestions</h2><p class="np-card-sub">The fewest transfers needed to clear every balance.</p></div>' +
+            '<div><h2 class="np-card-title">Settlement suggestions</h2><p class="np-card-sub">A short list of transfers that clears every balance.</p></div>' +
             '<div class="sp-card-head-right">' + headPill + '</div>' +
             '</div>' +
             body +
@@ -561,7 +561,7 @@
             '</div>';
     }
 
-    function renderHistory(group, data) {
+    function renderHistory(group, data, focusId) {
         var wrap = $('#sp-history');
         if (!wrap) return;
 
@@ -644,6 +644,13 @@
             filters +
             body +
             '</div>';
+
+        if (focusId) {
+            var focusEl = $('#' + focusId);
+            if (focusEl && typeof focusEl.focus === 'function') {
+                try { focusEl.focus({ preventScroll: true }); } catch (e) { focusEl.focus(); }
+            }
+        }
     }
 
     function renderMain() {
@@ -670,7 +677,7 @@
         main.innerHTML = '<div class="np-page-head sp-head">' +
             '<div><span class="np-eyebrow"><i data-lucide="hand-coins"></i> Split Expenses</span>' +
             '<h1 class="np-title">' + esc(group.name) + '</h1>' +
-            '<p class="np-subtitle">' + plural(data.n, 'member') + ' \u00B7 ' + plural(data.count, 'expense') + ' \u00B7 Equal split, minimum transfers.</p></div>' +
+            '<p class="np-subtitle">' + plural(data.n, 'member') + ' \u00B7 ' + plural(data.count, 'expense') + ' \u00B7 Equal split, simple settlements.</p></div>' +
             '<div class="sp-head-actions">' +
             '<button type="button" class="btn-primary np-btn" id="sp-add-expense"><i data-lucide="plus"></i> Add Expense</button>' +
             '<button type="button" class="np-btn-quiet" id="sp-add-member"><i data-lucide="user-plus"></i> Add Member</button>' +
@@ -1083,7 +1090,7 @@
         if (ui.filterMember !== 'all' && !findMember(group, ui.filterMember)) ui.filterMember = 'all';
         ui.filterDate = dateEl ? String(dateEl.value || '') : '';
         if (ui.filterDate && !isIsoKey(ui.filterDate)) ui.filterDate = '';
-        renderHistory(group, computeGroup(group));
+        renderHistory(group, computeGroup(group), t.id);
         refreshIcons();
     }
 

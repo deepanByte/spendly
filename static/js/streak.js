@@ -708,6 +708,11 @@
         val = Math.round(val * 100) / 100;
         hideError('#ds-budget-error');
         state.limit = val;
+        var todayRow = state.days[todayIso()];
+        if (todayRow) {
+            todayRow.limit = val;
+            todayRow.status = (Number(todayRow.spent) || 0) <= val ? 'success' : 'failed';
+        }
         saveState();
         closeModal($('#ds-budget-modal'));
         renderAll();
@@ -716,13 +721,19 @@
 
     /* ---------------- check-in modal ---------------- */
 
+    function limitForKey(key) {
+        var row = key && state.days ? state.days[key] : null;
+        var recorded = row ? Number(row.limit) : 0;
+        return isFinite(recorded) && recorded > 0 ? recorded : state.limit;
+    }
+
     function syncCheckinSummary() {
         var form = $('#ds-checkin-form');
         if (!form) return;
         var raw = $('#ds-checkin-spent').value.trim();
         var spent = raw === '' ? 0 : Number(raw);
         if (!isFinite(spent) || spent < 0) spent = 0;
-        var limit = state.limit;
+        var limit = limitForKey(pendingDate);
         var remaining = limit - spent;
         var pct = limit > 0 ? spent / limit * 100 : 0;
 
@@ -747,6 +758,7 @@
         }
         pendingDate = key;
         var row = state.days[key] || null;
+        var limit = limitForKey(key);
         var form = $('#ds-checkin-form');
         if (!form) return;
         form.reset();
@@ -761,7 +773,7 @@
         }
         var dateEl = $('#ds-checkin-date');
         if (dateEl) {
-            dateEl.textContent = fullDate(key) + ' \u00B7 Daily limit ' + money(state.limit) + (row ? ' \u00B7 Editing saved check-in' : '');
+            dateEl.textContent = fullDate(key) + ' \u00B7 Daily limit ' + money(limit) + (row ? ' \u00B7 Editing saved check-in' : '');
         }
         $('#ds-checkin-spent-label').textContent = isToday ? "Today's spending (\u20B9)" : 'Spending on this day (\u20B9)';
         $('#ds-ci-spent-label').textContent = isToday ? "Today's spending" : "That day's spending";
@@ -786,7 +798,7 @@
             toast('You can only check in for today or a past day.', 'error');
             return;
         }
-        var limit = state.limit;
+        var limit = limitForKey(key);
 
         var spentRaw = $('#ds-checkin-spent').value.trim();
         if (spentRaw === '') return showError('#ds-checkin-error', 'Enter your spending amount. Enter 0 if you spent nothing.');
@@ -1007,7 +1019,7 @@
                 var raw = t.value.trim();
                 var val = Number(raw);
                 if (raw !== '' && isFinite(val) && val >= 0) {
-                    var outcome = val <= state.limit ? 'success' : 'failed';
+                    var outcome = val <= limitForKey(pendingDate) ? 'success' : 'failed';
                     var radio = $('#ds-checkin-form').querySelector('input[name="outcome"][value="' + outcome + '"]');
                     if (radio) radio.checked = true;
                 }

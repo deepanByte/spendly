@@ -169,8 +169,21 @@
         if (ch.status === 'active') {
             var end = iso(addDays(fromIso(ch.startDate), ch.duration - 1));
             if (todayIso() > end) {
-                ch.status = 'completed';
-                ch.completedOn = end;
+                var hasCheckins = false;
+                for (var i = 0; i < ch.duration; i++) {
+                    if (state.days && state.days[iso(addDays(fromIso(ch.startDate), i))]) {
+                        hasCheckins = true;
+                        break;
+                    }
+                }
+                if (hasCheckins) {
+                    ch.status = 'completed';
+                    ch.completedOn = end;
+                } else {
+                    ch.status = 'ended';
+                    ch.endedOn = end;
+                    ch.expiredWithoutCheckins = true;
+                }
             }
         }
         if (ch.status === 'completed' && !ch.counted) {
@@ -193,7 +206,7 @@
 
         var elapsed;
         if (status === 'completed') elapsed = ch.duration;
-        else if (status === 'ended') elapsed = clamp(dayNum(stop) - dayNum(start) + 1, 0, ch.duration);
+        else if (status === 'ended') elapsed = ch.expiredWithoutCheckins ? 0 : clamp(dayNum(stop) - dayNum(start) + 1, 0, ch.duration);
         else elapsed = clamp(dayNum(minDate(today, end)) - dayNum(start) + 1, 0, ch.duration);
 
         var completionPct = ch.duration > 0 ? Math.round(elapsed / ch.duration * 100) : 0;
@@ -345,7 +358,7 @@
         if (statsWrap) {
             statsWrap.innerHTML = [
                 statCard('trophy', 'Active Challenge', active ? ch.duration + ' Days' : (ch && ch.status === 'completed' ? 'Completed' : '\u2014'), active ? ch.name : (ch && ch.status === 'completed' ? 'Great work on finishing!' : 'No active challenge'), 'amber'),
-                statCard('calendar-check', 'Days Completed', stats ? stats.elapsed + ' / ' + stats.duration : '0', stats && stats.successDays ? stats.successDays + ' no-spend day' + (stats.successDays === 1 ? '' : 's') : 'Check in to start counting', 'green'),
+                statCard('calendar-check', 'Days Completed', stats ? stats.loggedDays + ' / ' + stats.duration : '0', stats && stats.successDays ? stats.successDays + ' no-spend day' + (stats.successDays === 1 ? '' : 's') : 'Check in to start counting', 'green'),
                 statCard('flame', 'Current Streak', stats ? stats.streak + ' day' + (stats.streak === 1 ? '' : 's') : '0 days', stats ? 'Best streak: ' + stats.bestStreak + ' day' + (stats.bestStreak === 1 ? '' : 's') : 'Stay on track to build one', 'red'),
                 statCard('wallet', 'Total Money Saved', stats ? money(stats.saved) : money(0), ch ? 'Target: ' + money(ch.target) : 'Start saving today', 'blue')
             ].join('');
@@ -396,7 +409,7 @@
         if (!stats) return;
 
         var status = ch.status;
-        var statusLabel = status === 'active' ? 'Active' : (status === 'completed' ? 'Completed' : 'Ended early');
+        var statusLabel = status === 'active' ? 'Active' : (status === 'completed' ? 'Completed' : (ch.expiredWithoutCheckins ? 'Ended' : 'Ended early'));
         var statusTone = status === 'active' ? 'green' : (status === 'completed' ? 'amber' : 'grey');
         var R = 52;
         var C = 2 * Math.PI * R;
@@ -435,7 +448,7 @@
             statusLine +
             '</div>' +
             '<div class="np-mini-grid">' +
-            '<div class="np-mini"><span>Days completed</span><strong>' + stats.elapsed + '<em> / ' + stats.duration + '</em></strong></div>' +
+            '<div class="np-mini"><span>Days completed</span><strong>' + stats.loggedDays + '<em> / ' + stats.duration + '</em></strong></div>' +
             '<div class="np-mini"><span>Days remaining</span><strong>' + stats.remaining + '</strong></div>' +
             '<div class="np-mini"><span>Current streak</span><strong>' + stats.streak + '<em> day' + (stats.streak === 1 ? '' : 's') + '</em></strong></div>' +
             '<div class="np-mini"><span>Money saved</span><strong>' + money(stats.saved) + '</strong></div>' +
