@@ -1,9 +1,7 @@
-/* No-Spend Challenge — frontend only demo.
-   State lives in localStorage. No backend calls. */
+/* No-Spend Challenge — saves data to the Spendly API. */
 (function () {
     'use strict';
 
-    var STORAGE_KEY = 'spendly_nospend_v1';
     var MAX_AMOUNT = 100000000;
     var CATEGORIES = ['Shopping', 'Eating Out', 'Entertainment', 'Gaming', 'Caffeine & Snacks', 'Subscriptions', 'Travel & Outings', 'Other'];
     var ESSENTIALS = ['Food & Groceries', 'Medicine', 'Education', 'Rent', 'Transportation', 'Bills & Utilities'];
@@ -27,7 +25,7 @@
         { id: 'saver', title: 'Savings Master', desc: 'Reach your savings target.', icon: 'gem', tone: 'green', test: function (s) { return s.targetReached; }, progress: function (s) { return Math.min(100, Math.round(s.targetPct)) + '% of target'; } }
     ];
 
-    var state = null;
+    var state = { challenge: null, days: {}, bests: { longestStreak: 0, bestSaved: 0, mostSuccess: 0, completedCount: 0 }, tab: 'overview' };
     var calMonth = null;
     var lastFocus = null;
     var confettiRaf = null;
@@ -46,7 +44,7 @@
     function pad(n) { return n < 10 ? '0' + n : '' + n; }
     function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
     function fromIso(s) { var p = String(s).split('-'); return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])); }
-    function todayIso() { return iso(new Date()); }
+    function todayIso() { return window.SPENDLY_TODAY || iso(new Date()); }
     function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
     function dayNum(d) { return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000); }
     function minDate(a, b) { return a <= b ? a : b; }
@@ -108,88 +106,71 @@
         setTimeout(remove, 3800);
     }
 
-    /* ---------------- storage & seed ---------------- */
+    /* ---------------- API sync ---------------- */
 
-    function buildSeed() {
-        var today = new Date();
-        var start = addDays(today, -6);
-        var key = function (offset) { return iso(addDays(start, offset)); };
-        var days = {};
-        days[key(0)] = { status: 'success', saved: 300, spent: 0, category: 'Shopping', note: 'Skipped an impulse cart.', checkedAt: Date.now() };
-        days[key(1)] = { status: 'failed', saved: 0, spent: 220, category: '', note: 'Ordered takeaway after a long day.', checkedAt: Date.now() };
-        days[key(2)] = { status: 'success', saved: 500, spent: 0, category: 'Eating Out', note: 'Cooked at home instead of eating out.', checkedAt: Date.now() };
-        days[key(3)] = { status: 'rest', saved: 0, spent: 0, category: '', note: 'Family dinner was planned.', checkedAt: Date.now() };
-        days[key(4)] = { status: 'success', saved: 380, spent: 0, category: 'Gaming', note: 'Held off on an in-game purchase.', checkedAt: Date.now() };
-        days[key(5)] = { status: 'success', saved: 620, spent: 0, category: 'Shopping', note: 'Waited 24 hours and did not need it.', checkedAt: Date.now() };
+    function saveState() { /* Challenge data is saved on the server through the API. */ }
+
+    function ensureStatus() { /* The server finalizes expired challenges before it sends data. */ }
+
+    function serverChallengeToLocal(ch) {
         return {
-            challenge: {
-                id: 'demo-' + Date.now(),
-                name: '14-Day Habit Builder',
-                duration: 14,
-                startDate: iso(start),
-                target: 5000,
-                baselineWeekly: 2100,
-                categories: ['Shopping', 'Eating Out', 'Gaming', 'Subscriptions', 'Caffeine & Snacks'],
-                rules: 'Wait 24 hours before any purchase over \u20B9500\nNo food delivery on weekdays\nNo in-game purchases',
-                allowRestDays: true,
-                status: 'active',
-                endedOn: null,
-                completedOn: null,
-                counted: false
-            },
-            days: days,
-            bests: { longestStreak: 3, bestSaved: 1800, mostSuccess: 4, completedCount: 0 },
-            tab: 'overview'
+            id: ch.id,
+            name: ch.name,
+            duration: ch.duration_days,
+            startDate: ch.start_date,
+            target: Spendly.paiseToRupees(ch.target_paise),
+            baselineWeekly: Spendly.paiseToRupees(ch.baseline_weekly_paise),
+            categories: ch.categories || [],
+            rules: ch.rules || '',
+            allowRestDays: !!ch.allow_rest_days,
+            status: ch.status,
+            endedOn: ch.ended_on,
+            completedOn: ch.completed_on,
+            expiredWithoutCheckins: !!ch.expired_without_checkins,
+            counted: !!ch.counted_in_bests
         };
     }
 
-    function loadState() {
-        try {
-            var raw = localStorage.getItem(STORAGE_KEY);
-            if (raw) {
-                var parsed = JSON.parse(raw);
-                if (parsed && typeof parsed === 'object') {
-                    if (!parsed.days) parsed.days = {};
-                    if (!parsed.bests) parsed.bests = { longestStreak: 0, bestSaved: 0, mostSuccess: 0, completedCount: 0 };
-                    if (!parsed.tab) parsed.tab = 'overview';
-                    return parsed;
-                }
-            }
-        } catch (e) { /* storage can fail; fall back to demo */ }
-        return buildSeed();
+    function hydrate(payload) {
+        state.challenge = payload.challenge ? serverChallengeToLocal(payload.challenge) : null;
+        state.days = {};
+        (payload.rows || []).forEach(function (r) {
+            if (!r.row) return;
+            state.days[r.date] = {
+                status: r.row.status,
+                saved: Spendly.paiseToRupees(r.row.saved_paise),
+                spent: Spendly.paiseToRupees(r.row.spent_paise),
+                category: r.row.category || '',
+                note: r.row.note || '',
+                checkedAt: Date.parse(r.row.checked_at) || Date.now()
+            };
+        });
+        var bests = payload.bests || {};
+        state.bests = {
+            longestStreak: bests.longest_streak || 0,
+            bestSaved: Spendly.paiseToRupees(bests.best_saved_paise || 0),
+            mostSuccess: bests.most_success_days || 0,
+            completedCount: bests.completed_count || 0
+        };
     }
 
-    function saveState() {
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
+    function reload() {
+        return Spendly.get('/api/v1/challenges/current').then(function (payload) {
+            hydrate(payload);
+            renderAll();
+        });
     }
 
-    function ensureStatus() {
-        var ch = state.challenge;
-        if (!ch) return;
-        if (ch.status === 'active') {
-            var end = iso(addDays(fromIso(ch.startDate), ch.duration - 1));
-            if (todayIso() > end) {
-                var hasCheckins = false;
-                for (var i = 0; i < ch.duration; i++) {
-                    if (state.days && state.days[iso(addDays(fromIso(ch.startDate), i))]) {
-                        hasCheckins = true;
-                        break;
-                    }
-                }
-                if (hasCheckins) {
-                    ch.status = 'completed';
-                    ch.completedOn = end;
-                } else {
-                    ch.status = 'ended';
-                    ch.endedOn = end;
-                    ch.expiredWithoutCheckins = true;
-                }
-            }
+    function showLoginRequired() {
+        var loading = $('#np-loading');
+        var main = $('#np-main');
+        var content = $('.np-content');
+        if (loading) loading.hidden = true;
+        if (main) main.hidden = true;
+        if (content) {
+            content.innerHTML = Spendly.loginCard('Sign in to start your No-Spend Challenge', 'Your challenge, check-ins and savings are saved to your Spendly account.');
         }
-        if (ch.status === 'completed' && !ch.counted) {
-            ch.counted = true;
-            state.bests.completedCount = (state.bests.completedCount || 0) + 1;
-        }
+        refreshIcons();
     }
 
     /* ---------------- stats ---------------- */
@@ -898,11 +879,13 @@
         var ch = state.challenge;
         if (!ch || ch.status !== 'active') return;
         if (!window.confirm('End this challenge early? Your saved days and notes stay on record.')) return;
-        ch.status = 'ended';
-        ch.endedOn = todayIso();
-        saveState();
-        renderAll();
-        toast('Challenge ended. Your progress is saved.', 'info');
+        Spendly.post('/api/v1/challenges/' + encodeURIComponent(ch.id) + '/end').then(function () {
+            return reload();
+        }).then(function () {
+            toast('Challenge ended. Your progress is saved.', 'info');
+        }).catch(function (err) {
+            toast(err.message || 'Could not end the challenge.', 'error');
+        });
     }
 
     function scrollToChoices() {
@@ -1108,28 +1091,23 @@
         btn.disabled = true;
         btn.innerHTML = '<span class="np-spinner" aria-hidden="true"></span> Starting\u2026';
 
-        setTimeout(function () {
-            state.challenge = {
-                id: 'ch-' + Date.now(),
-                name: name,
-                duration: days,
-                startDate: start,
-                target: target,
-                baselineWeekly: baseline,
-                categories: finalCats,
-                rules: rules,
-                allowRestDays: rest,
-                status: 'active',
-                endedOn: null,
-                completedOn: null,
-                counted: false
-            };
-            state.days = {};
+        Spendly.post('/api/v1/challenges', {
+            name: name,
+            duration_days: days,
+            start_date: start,
+            target_paise: Spendly.rupeesToPaise(target),
+            baseline_weekly_paise: Spendly.rupeesToPaise(baseline),
+            rules: rules,
+            allow_rest_days: rest,
+            categories: finalCats,
+            replace_active: true
+        }).then(function (payload) {
             state.tab = 'overview';
             calMonth = null;
             btn.disabled = false;
             btn.innerHTML = original;
             closeModal($('#np-setup-modal'));
+            hydrate(payload);
             renderAll();
             showTab('overview', true);
             var msg = start === todayIso()
@@ -1137,7 +1115,11 @@
                 : 'Challenge started! It begins on ' + prettyDate(start) + '.';
             toast(msg, 'success');
             window.scrollTo({ top: 0, behavior: 'smooth' });
-        }, 520);
+        }).catch(function (err) {
+            btn.disabled = false;
+            btn.innerHTML = original;
+            showErr(err.message || 'Could not start the challenge. Try again.');
+        });
     }
 
     function onCheckinSubmit(event) {
@@ -1174,43 +1156,46 @@
         hideError('#np-checkin-error');
 
         var todayKey = todayIso();
-        state.days[todayKey] = { status: outcome, saved: saved, spent: spent, category: category, note: note, checkedAt: Date.now() };
-        var endKey = iso(addDays(fromIso(ch.startDate), ch.duration - 1));
-        var justCompleted = false;
-        if (todayKey === endKey) {
-            ch.status = 'completed';
-            ch.completedOn = todayKey;
-            justCompleted = true;
-        }
-        saveState();
-        renderAll();
+        var duration = ch.duration;
+        Spendly.put('/api/v1/challenges/' + encodeURIComponent(ch.id) + '/checkins/' + todayKey, {
+            status: outcome,
+            saved_paise: Spendly.rupeesToPaise(saved),
+            spent_paise: Spendly.rupeesToPaise(spent),
+            category: category,
+            note: note
+        }).then(function (result) {
+            var justCompleted = !!result.just_completed;
+            return reload().then(function () {
+                var overlay = $('#np-anim');
+                overlay.className = 'np-anim ' + (outcome === 'success' ? 'is-success' : (outcome === 'failed' ? 'is-fail' : 'is-rest'));
+                overlay.hidden = false;
+                var animIcon = outcome === 'success' ? 'circle-check' : (outcome === 'failed' ? 'circle-x' : 'clock');
+                $('#np-anim-icon').innerHTML = '<i data-lucide="' + animIcon + '"></i>';
+                $('#np-anim-title').textContent = outcome === 'success' ? 'Nice work!' : (outcome === 'failed' ? 'Check-in saved' : 'Rest day saved');
+                $('#np-anim-text').textContent = outcome === 'success'
+                    ? (saved > 0 ? money(saved) + ' avoided today. Keep it going!' : 'You stayed on track today.')
+                    : (outcome === 'failed' ? 'One slip is okay. Tomorrow is a new chance.' : 'Rest days keep the plan realistic.');
+                refreshIcons();
 
-        var overlay = $('#np-anim');
-        overlay.className = 'np-anim ' + (outcome === 'success' ? 'is-success' : (outcome === 'failed' ? 'is-fail' : 'is-rest'));
-        overlay.hidden = false;
-        var animIcon = outcome === 'success' ? 'circle-check' : (outcome === 'failed' ? 'circle-x' : 'clock');
-        $('#np-anim-icon').innerHTML = '<i data-lucide="' + animIcon + '"></i>';
-        $('#np-anim-title').textContent = outcome === 'success' ? 'Nice work!' : (outcome === 'failed' ? 'Check-in saved' : 'Rest day saved');
-        $('#np-anim-text').textContent = outcome === 'success'
-            ? (saved > 0 ? money(saved) + ' avoided today. Keep it going!' : 'You stayed on track today.')
-            : (outcome === 'failed' ? 'One slip is okay. Tomorrow is a new chance.' : 'Rest days keep the plan realistic.');
-        refreshIcons();
-
-        setTimeout(function () {
-            overlay.hidden = true;
-            closeModal($('#np-checkin-modal'));
-            var newStats = computeStats();
-            if (justCompleted && newStats) {
-                runConfetti();
-                toast('Challenge complete! You finished ' + ch.duration + (ch.duration === 1 ? ' day' : ' days') + ' and saved ' + money(newStats.saved) + '.', 'success');
-            } else if (outcome === 'success') {
-                toast('Check-in saved. ' + (saved > 0 ? money(saved) + ' added to your savings.' : 'Another no-spend day in the books.'), 'success');
-            } else if (outcome === 'failed') {
-                toast('Check-in saved. Tomorrow is a new chance.', 'info');
-            } else {
-                toast('Rest day recorded.', 'info');
-            }
-        }, 1250);
+                setTimeout(function () {
+                    overlay.hidden = true;
+                    closeModal($('#np-checkin-modal'));
+                    var newStats = computeStats();
+                    if (justCompleted && newStats) {
+                        runConfetti();
+                        toast('Challenge complete! You finished ' + duration + (duration === 1 ? ' day' : ' days') + ' and saved ' + money(newStats.saved) + '.', 'success');
+                    } else if (outcome === 'success') {
+                        toast('Check-in saved. ' + (saved > 0 ? money(saved) + ' added to your savings.' : 'Another no-spend day in the books.'), 'success');
+                    } else if (outcome === 'failed') {
+                        toast('Check-in saved. Tomorrow is a new chance.', 'info');
+                    } else {
+                        toast('Rest day recorded.', 'info');
+                    }
+                }, 1250);
+            });
+        }).catch(function (err) {
+            showError('#np-checkin-error', err.message || 'Could not save the check-in. Try again.');
+        });
     }
 
     function bindEvents() {
@@ -1267,19 +1252,27 @@
     }
 
     function init() {
-        state = loadState();
-        ensureStatus();
-
-        bindEvents();
         refreshIcons();
-
-        setTimeout(function () {
-            var loading = $('#np-loading');
-            var main = $('#np-main');
+        if (!window.SPENDLY_AUTHENTICATED) {
+            showLoginRequired();
+            return;
+        }
+        bindEvents();
+        var loading = $('#np-loading');
+        var main = $('#np-main');
+        Spendly.get('/api/v1/challenges/current').then(function (payload) {
+            hydrate(payload);
             if (loading) loading.hidden = true;
             if (main) main.hidden = false;
             renderAll();
-        }, 480);
+        }).catch(function (err) {
+            if (loading) loading.hidden = true;
+            if (main) {
+                main.hidden = false;
+                main.innerHTML = Spendly.loginCard('Could not load your challenge', err.message || 'Try again later.');
+            }
+            refreshIcons();
+        });
     }
 
     if (document.readyState === 'loading') {

@@ -4,7 +4,7 @@ import os
 from flask import Flask
 
 from database import db as database
-from . import errors, security
+from . import clock, errors, security
 from .routes import (
     auth_api,
     challenges_api,
@@ -54,5 +54,9 @@ def create_app(test_config=None):
 
         get_db().execute("SELECT 1").fetchone()
         return {"status": "ok"}
+
+    @app.context_processor
+    def inject_template_globals():
+        return {"server_today": clock.today_iso()}
 
     return app

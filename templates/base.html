@@ -8,6 +8,10 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script>
+        window.SPENDLY_AUTHENTICATED = {{ 'true' if session.get('user_id') else 'false' }};
+        window.SPENDLY_TODAY = '{{ server_today }}';
+    </script>
     {% block head %}{% endblock %}
 </head>
 <body>

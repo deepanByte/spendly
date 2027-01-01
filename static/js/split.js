@@ -1,10 +1,8 @@
-/* Split Expenses — frontend only demo.
-   State lives in localStorage. No backend calls.
-   All amounts are stored as integer paise to keep the maths exact. */
+/* Split Expenses — saves data to the Spendly API.
+   All amounts are handled as integer paise to keep the maths exact. */
 (function () {
     'use strict';
 
-    var STORAGE_KEY = 'spendly_split_v1';
     var MAX_AMOUNT_PAISE = 1000000000; /* ₹10,00,00,000 */
     var MAX_GROUP_NAME = 50;
     var MAX_MEMBER_NAME = 40;
@@ -15,7 +13,7 @@
     var BAR_BY_TONE = { amber: 'np-bar-amber', green: 'np-bar-green', blue: 'np-bar-blue', violet: 'sp-bar-violet', red: 'np-bar-red' };
     var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-    var state = null;
+    var state = { activeGroupId: null, groups: [] };
     var ui = {
         filterMember: 'all',
         filterDate: '',
@@ -39,7 +37,7 @@
     function pad(n) { return n < 10 ? '0' + n : '' + n; }
     function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
     function fromIso(s) { var p = String(s).split('-'); return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])); }
-    function todayIso() { return iso(new Date()); }
+    function todayIso() { return window.SPENDLY_TODAY || iso(new Date()); }
     function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
     function isIsoKey(k) { return /^\d{4}-\d{2}-\d{2}$/.test(k) && !isNaN(fromIso(k).getTime()); }
     function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
@@ -128,155 +126,73 @@
         setTimeout(remove, 4200);
     }
 
-    /* ---------------- storage & seed ---------------- */
+    /* ---------------- API sync ---------------- */
 
-    function buildSeed() {
-        var today = new Date();
-        function day(offset) { return iso(addDays(today, offset)); }
+    function saveState() { /* Split data is saved on the server through the API. */ }
 
-        var roommates = {
-            id: 'grp-roommates',
-            name: 'Roommates',
-            createdAt: Date.now() - 6 * 86400000,
-            members: [
-                { id: 'mem-you', name: 'You' },
-                { id: 'mem-rahul', name: 'Rahul' },
-                { id: 'mem-aman', name: 'Aman' },
-                { id: 'mem-rohit', name: 'Rohit' }
-            ],
-            expenses: [
-                { id: 'exp-1', title: 'Groceries', amountPaise: 100000, payerId: 'mem-rahul', date: day(-5), note: 'Weekly groceries for the apartment.', createdAt: Date.now() - 5 * 86400000 },
-                { id: 'exp-2', title: 'Electricity Bill', amountPaise: 60000, payerId: 'mem-aman', date: day(-4), note: 'Monthly electricity bill.', createdAt: Date.now() - 4 * 86400000 },
-                { id: 'exp-3', title: 'Dinner', amountPaise: 90000, payerId: 'mem-rohit', date: day(-3), note: 'Dinner with the flatmates.', createdAt: Date.now() - 3 * 86400000 },
-                { id: 'exp-4', title: 'Snacks', amountPaise: 50000, payerId: 'mem-you', date: day(-2), note: 'Movie night snacks.', createdAt: Date.now() - 2 * 86400000 }
-            ],
-            payments: []
-        };
-
-        var goaTrip = {
-            id: 'grp-goa',
-            name: 'Goa Trip',
-            createdAt: Date.now() - 9 * 86400000,
-            members: [
-                { id: 'mem-g-you', name: 'You' },
-                { id: 'mem-g-neha', name: 'Neha' },
-                { id: 'mem-g-kabir', name: 'Kabir' }
-            ],
-            expenses: [
-                { id: 'exp-g1', title: 'Cab to Airport', amountPaise: 84050, payerId: 'mem-g-you', date: day(-8), note: 'Shared cab to the airport.', createdAt: Date.now() - 8 * 86400000 },
-                { id: 'exp-g2', title: 'Beach Resort', amountPaise: 640000, payerId: 'mem-g-neha', date: day(-7), note: 'Two nights, one room.', createdAt: Date.now() - 7 * 86400000 },
-                { id: 'exp-g3', title: 'Lunch at Shack', amountPaise: 125025, payerId: 'mem-g-kabir', date: day(-6), note: 'Seafood lunch by the beach.', createdAt: Date.now() - 6 * 86400000 },
-                { id: 'exp-g4', title: 'Water Sports', amountPaise: 180000, payerId: 'mem-g-you', date: day(-5), note: 'Jet ski and parasailing.', createdAt: Date.now() - 5 * 86400000 }
-            ],
-            payments: [
-                { id: 'pay-seed-1', fromId: 'mem-g-you', toId: 'mem-g-neha', amountPaise: 50000, paidAt: Date.now() - 1 * 86400000 }
-            ]
-        };
-
-        return { activeGroupId: 'grp-roommates', groups: [roommates, goaTrip] };
+    function parseServerDate(value) {
+        if (!value) return Date.now();
+        var text = String(value);
+        if (text.indexOf('T') === -1) text = text.replace(' ', 'T');
+        if (text.charAt(text.length - 1) !== 'Z') text += 'Z';
+        var parsed = Date.parse(text);
+        return isNaN(parsed) ? Date.now() : parsed;
     }
 
-    function loadState() {
-        try {
-            var raw = localStorage.getItem(STORAGE_KEY);
-            if (raw) {
-                var parsed = JSON.parse(raw);
-                if (parsed && typeof parsed === 'object' && Array.isArray(parsed.groups)) {
-                    var groups = [];
-                    var groupIds = {};
-                    parsed.groups.forEach(function (g) {
-                        if (!g || typeof g !== 'object') return;
-                        var name = cleanName(g.name, MAX_GROUP_NAME);
-                        if (!name) return;
-                        var gid = (typeof g.id === 'string' && g.id && !groupIds[g.id]) ? g.id : uid('grp');
-                        groupIds[gid] = true;
+    function groupFromSnapshot(snap) {
+        return {
+            id: snap.group.id,
+            name: snap.group.name,
+            createdAt: parseServerDate(snap.group.created_at),
+            members: (snap.members || []).map(function (m) { return { id: m.id, name: m.name }; }),
+            expenses: (snap.expenses || []).map(function (e) {
+                return {
+                    id: e.id,
+                    title: e.title,
+                    amountPaise: e.amount_paise,
+                    payerId: e.payer_id,
+                    date: e.expense_date,
+                    note: e.note || '',
+                    createdAt: parseServerDate(e.created_at)
+                };
+            }),
+            payments: (snap.completed_payments || []).map(function (p) {
+                return {
+                    id: p.id,
+                    fromId: p.from_member_id,
+                    toId: p.to_member_id,
+                    amountPaise: p.amount_paise,
+                    paidAt: parseServerDate(p.paid_at)
+                };
+            })
+        };
+    }
 
-                        var members = [];
-                        var memberIds = {};
-                        var memberNames = {};
-                        if (Array.isArray(g.members)) {
-                            g.members.forEach(function (m) {
-                                if (!m || typeof m !== 'object') return;
-                                var mn = cleanName(m.name, MAX_MEMBER_NAME);
-                                if (!mn) return;
-                                var lower = mn.toLowerCase();
-                                if (memberNames[lower]) return;
-                                var mid = (typeof m.id === 'string' && m.id && !memberIds[m.id]) ? m.id : uid('mem');
-                                memberIds[mid] = true;
-                                memberNames[lower] = true;
-                                members.push({ id: mid, name: mn });
-                            });
-                        }
-                        if (!members.length) return;
-
-                        var expenses = [];
-                        var expenseIds = {};
-                        if (Array.isArray(g.expenses)) {
-                            g.expenses.forEach(function (e) {
-                                if (!e || typeof e !== 'object') return;
-                                var title = cleanName(e.title, MAX_EXPENSE_TITLE);
-                                var amt = Math.round(Number(e.amountPaise));
-                                if (!title || !isFinite(amt) || amt <= 0 || amt > MAX_AMOUNT_PAISE) return;
-                                if (!memberIds[e.payerId]) return;
-                                if (!isIsoKey(e.date)) return;
-                                var eid = (typeof e.id === 'string' && e.id && !expenseIds[e.id]) ? e.id : uid('exp');
-                                expenseIds[eid] = true;
-                                expenses.push({
-                                    id: eid,
-                                    title: title,
-                                    amountPaise: amt,
-                                    payerId: e.payerId,
-                                    date: e.date,
-                                    note: String(e.note == null ? '' : e.note).slice(0, MAX_NOTE),
-                                    createdAt: Number(e.createdAt) || Date.now()
-                                });
-                            });
-                        }
-
-                        var payments = [];
-                        var paymentIds = {};
-                        if (Array.isArray(g.payments)) {
-                            g.payments.forEach(function (p) {
-                                if (!p || typeof p !== 'object') return;
-                                var amt = Math.round(Number(p.amountPaise));
-                                if (!isFinite(amt) || amt <= 0 || amt > MAX_AMOUNT_PAISE) return;
-                                if (!memberIds[p.fromId] || !memberIds[p.toId] || p.fromId === p.toId) return;
-                                var pid = (typeof p.id === 'string' && p.id && !paymentIds[p.id]) ? p.id : uid('pay');
-                                paymentIds[pid] = true;
-                                payments.push({
-                                    id: pid,
-                                    fromId: p.fromId,
-                                    toId: p.toId,
-                                    amountPaise: amt,
-                                    paidAt: Number(p.paidAt) || Date.now()
-                                });
-                            });
-                        }
-
-                        groups.push({
-                            id: gid,
-                            name: name,
-                            members: members,
-                            expenses: expenses,
-                            payments: payments,
-                            createdAt: Number(g.createdAt) || Date.now()
-                        });
-                    });
-
-                    var activeId = null;
-                    for (var i = 0; i < groups.length; i++) {
-                        if (groups[i].id === parsed.activeGroupId) { activeId = groups[i].id; break; }
-                    }
-                    if (!activeId && groups.length) activeId = groups[0].id;
-                    return { activeGroupId: activeId, groups: groups };
-                }
+    function loadGroups() {
+        return Spendly.get('/api/v1/split/groups').then(function (body) {
+            var list = body.groups || [];
+            return Promise.all(list.map(function (g) {
+                return Spendly.get('/api/v1/split/groups/' + g.id);
+            }));
+        }).then(function (snaps) {
+            state.groups = snaps.map(groupFromSnapshot);
+            if (!state.groups.some(function (g) { return g.id === state.activeGroupId; })) {
+                state.activeGroupId = state.groups.length ? state.groups[0].id : null;
             }
-        } catch (e) { /* storage can fail; fall back to demo */ }
-        return buildSeed();
+            renderAll();
+        });
     }
 
-    function saveState() {
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
+    function refreshGroups() {
+        return loadGroups().catch(function (err) {
+            toast(err.message || 'Could not refresh the group.', 'error');
+        });
+    }
+
+    function showLoginRequired() {
+        var main = $('#sp-main');
+        if (main) main.innerHTML = Spendly.loginCard('Sign in to split expenses', 'Your groups, expenses and settlements are saved to your Spendly account.');
+        refreshIcons();
     }
 
     function getActiveGroup() {
@@ -796,22 +712,23 @@
         if (ui.draftMembers.length < 2) { showError('#sp-group-error', 'Add at least 2 members to create a group.'); return; }
         hideError('#sp-group-error');
 
-        var group = {
-            id: uid('grp'),
-            name: name,
-            members: ui.draftMembers.map(function (m) { return { id: uid('mem'), name: m.name }; }),
-            expenses: [],
-            payments: [],
-            createdAt: Date.now()
-        };
-        state.groups.push(group);
-        state.activeGroupId = group.id;
-        ui.filterMember = 'all';
-        ui.filterDate = '';
-        saveState();
-        closeModal($('#sp-group-modal'));
-        renderAll();
-        toast('Group created: ' + name + ' with ' + plural(group.members.length, 'member') + '. Add your first expense.', 'success');
+        var members = ui.draftMembers.map(function (m) { return m.name; });
+        Spendly.post('/api/v1/split/groups', { name: name, members: members }).then(function (snap) {
+            ui.filterMember = 'all';
+            ui.filterDate = '';
+            closeModal($('#sp-group-modal'));
+            return Spendly.get('/api/v1/split/groups').then(function (body) {
+                var list = body.groups || [];
+                return Promise.all(list.map(function (g) { return Spendly.get('/api/v1/split/groups/' + g.id); }));
+            }).then(function (snaps) {
+                state.groups = snaps.map(groupFromSnapshot);
+                state.activeGroupId = snap.group.id;
+                renderAll();
+                toast('Group created: ' + name + ' with ' + plural(members.length, 'member') + '. Add your first expense.', 'success');
+            });
+        }).catch(function (err) {
+            showError('#sp-group-error', err.message || 'Could not create the group. Try again.');
+        });
     }
 
     /* ---------------- add member ---------------- */
@@ -844,11 +761,16 @@
             }
         }
         hideError('#sp-member-error');
-        group.members.push({ id: uid('mem'), name: raw });
-        saveState();
-        closeModal($('#sp-member-modal'));
-        renderAll();
-        toast(raw + ' added to ' + group.name + '. Their equal share is now included.', 'success');
+        var groupId = group.id;
+        var groupName = group.name;
+        Spendly.post('/api/v1/split/groups/' + groupId + '/members', { name: raw }).then(function () {
+            closeModal($('#sp-member-modal'));
+            return loadGroups().then(function () {
+                toast(raw + ' added to ' + groupName + '. Their equal share is now included.', 'success');
+            });
+        }).catch(function (err) {
+            showError('#sp-member-error', err.message || 'Could not add the member. Try again.');
+        });
     }
 
     /* ---------------- add / edit expense ---------------- */
@@ -910,7 +832,8 @@
         if (!isFinite(amountPaise) || amountPaise <= 0) { showError('#sp-expense-error', 'Enter an amount greater than \u20B90.'); return; }
         if (amountPaise > MAX_AMOUNT_PAISE) { showError('#sp-expense-error', 'Expense amount is too large.'); return; }
 
-        var payerId = $('#sp-expense-payer').value;
+        var payerIdRaw = $('#sp-expense-payer').value;
+        var payerId = payerIdRaw ? Number(payerIdRaw) : null;
         if (!payerId || !findMember(group, payerId)) { showError('#sp-expense-error', 'Choose who paid for this expense.'); return; }
 
         var date = String($('#sp-expense-date').value || '').trim();
@@ -923,32 +846,22 @@
         hideError('#sp-expense-error');
         var payer = findMember(group, payerId);
         var editing = ui.pendingExpenseId ? findExpense(group, ui.pendingExpenseId) : null;
-
-        if (editing) {
-            editing.title = title;
-            editing.amountPaise = amountPaise;
-            editing.payerId = payerId;
-            editing.date = date;
-            editing.note = note;
-        } else {
-            group.expenses.push({
-                id: uid('exp'),
-                title: title,
-                amountPaise: amountPaise,
-                payerId: payerId,
-                date: date,
-                note: note,
-                createdAt: Date.now()
+        var groupId = group.id;
+        var payload = { title: title, amount_paise: amountPaise, payer_id: payerId, expense_date: date, note: note };
+        var request = editing
+            ? Spendly.patch('/api/v1/split/groups/' + groupId + '/expenses/' + editing.id, payload)
+            : Spendly.post('/api/v1/split/groups/' + groupId + '/expenses', payload);
+        request.then(function () {
+            ui.pendingExpenseId = null;
+            ui.filterMember = 'all';
+            ui.filterDate = '';
+            closeModal($('#sp-expense-modal'));
+            return loadGroups().then(function () {
+                toast((editing ? 'Expense updated: ' : 'Expense added: ') + title + ' ' + money(amountPaise) + (editing ? '.' : ' paid by ' + payer.name + '.'), 'success');
             });
-        }
-
-        ui.pendingExpenseId = null;
-        ui.filterMember = 'all';
-        ui.filterDate = '';
-        saveState();
-        closeModal($('#sp-expense-modal'));
-        renderAll();
-        toast((editing ? 'Expense updated: ' : 'Expense added: ') + title + ' ' + money(amountPaise) + (editing ? '.' : ' paid by ' + payer.name + '.'), 'success');
+        }).catch(function (err) {
+            showError('#sp-expense-error', err.message || 'Could not save the expense. Try again.');
+        });
     }
 
     /* ---------------- confirm dialog ---------------- */
@@ -983,10 +896,13 @@
             okLabel: 'Delete Expense',
             icon: 'trash-2',
             onOk: function () {
-                group.expenses = group.expenses.filter(function (e) { return e.id !== expenseId; });
-                saveState();
-                renderAll();
-                toast('Expense deleted: ' + exp.title + '. Balances and settlements are updated.', 'success');
+                Spendly.del('/api/v1/split/groups/' + group.id + '/expenses/' + expenseId).then(function () {
+                    return loadGroups().then(function () {
+                        toast('Expense deleted: ' + exp.title + '. Balances and settlements are updated.', 'success');
+                    });
+                }).catch(function (err) {
+                    toast(err.message || 'Could not delete the expense.', 'error');
+                });
             }
         });
     }
@@ -1021,14 +937,15 @@
             okLabel: 'Remove Member',
             icon: 'user-minus',
             onOk: function () {
-                group.members = group.members.filter(function (m) { return m.id !== memberId; });
-                group.expenses = group.expenses.filter(function (e) { return e.payerId !== memberId; });
-                group.payments = group.payments.filter(function (p) { return p.fromId !== memberId && p.toId !== memberId; });
-                if (ui.filterMember === memberId) ui.filterMember = 'all';
-                ui.pendingExpenseId = null;
-                saveState();
-                renderAll();
-                toast(member.name + ' removed from ' + group.name + '. Balances are updated.', 'success');
+                Spendly.del('/api/v1/split/groups/' + group.id + '/members/' + memberId).then(function () {
+                    if (ui.filterMember === memberId) ui.filterMember = 'all';
+                    ui.pendingExpenseId = null;
+                    return loadGroups().then(function () {
+                        toast(member.name + ' removed from ' + group.name + '. Balances are updated.', 'success');
+                    });
+                }).catch(function (err) {
+                    toast(err.message || 'Could not remove the member.', 'error');
+                });
             }
         });
     }
@@ -1038,6 +955,8 @@
     function markPaid(fromId, toId) {
         var group = getActiveGroup();
         if (!group) return;
+        fromId = Number(fromId);
+        toId = Number(toId);
         var data = computeGroup(group);
         var match = null;
         for (var i = 0; i < data.pending.length; i++) {
@@ -1050,31 +969,34 @@
         }
         var from = data.byId[fromId];
         var to = data.byId[toId];
-        group.payments.push({
-            id: uid('pay'),
-            fromId: fromId,
-            toId: toId,
-            amountPaise: match.amountPaise,
-            paidAt: Date.now()
+        Spendly.post('/api/v1/split/groups/' + group.id + '/settlements', {
+            from_member_id: fromId,
+            to_member_id: toId
+        }).then(function () {
+            return loadGroups().then(function () {
+                var after = computeGroup(getActiveGroup());
+                toast('Settlement recorded: ' + from.name + ' paid ' + to.name + ' ' + money(match.amountPaise) + '.', 'success');
+                if (after.count > 0 && after.pending.length === 0) {
+                    toast('All balances are settled!', 'success');
+                }
+            });
+        }).catch(function (err) {
+            toast(err.message || 'Could not record the settlement.', 'error');
+            refreshGroups();
         });
-        saveState();
-        var after = computeGroup(group);
-        renderAll();
-        toast('Settlement recorded: ' + from.name + ' paid ' + to.name + ' ' + money(match.amountPaise) + '.', 'success');
-        if (after.count > 0 && after.pending.length === 0) {
-            toast('All balances are settled!', 'success');
-        }
     }
 
     function undoPayment(paymentId) {
         var group = getActiveGroup();
         if (!group) return;
-        var before = group.payments.length;
-        group.payments = group.payments.filter(function (p) { return p.id !== paymentId; });
-        if (group.payments.length === before) return;
-        saveState();
-        renderAll();
-        toast('Settlement moved back to pending.', 'info');
+        paymentId = Number(paymentId);
+        Spendly.del('/api/v1/split/groups/' + group.id + '/settlements/' + paymentId).then(function () {
+            return loadGroups().then(function () {
+                toast('Settlement moved back to pending.', 'info');
+            });
+        }).catch(function (err) {
+            toast(err.message || 'Could not undo the settlement.', 'error');
+        });
     }
 
     /* ---------------- filters ---------------- */
@@ -1086,7 +1008,8 @@
         if (!group) return;
         var sel = $('#sp-filter-member');
         var dateEl = $('#sp-filter-date');
-        ui.filterMember = sel ? sel.value : 'all';
+        var memberValue = sel ? sel.value : 'all';
+        ui.filterMember = memberValue === 'all' || memberValue === '' ? 'all' : Number(memberValue);
         if (ui.filterMember !== 'all' && !findMember(group, ui.filterMember)) ui.filterMember = 'all';
         ui.filterDate = dateEl ? String(dateEl.value || '') : '';
         if (ui.filterDate && !isIsoKey(ui.filterDate)) ui.filterDate = '';
@@ -1104,13 +1027,13 @@
     }
 
     function switchGroup(id) {
+        id = Number(id);
         if (!state.groups.some(function (g) { return g.id === id; })) return;
         if (state.activeGroupId === id) return;
         state.activeGroupId = id;
         ui.filterMember = 'all';
         ui.filterDate = '';
         ui.pendingExpenseId = null;
-        saveState();
         renderAll();
     }
 
@@ -1130,13 +1053,13 @@
             if (t.closest('#sp-add-member') || t.closest('[data-sp-add-member]')) { openMemberModal(); return; }
 
             var editBtn = t.closest('[data-sp-edit-expense]');
-            if (editBtn) { openExpenseModal(editBtn.getAttribute('data-sp-edit-expense')); return; }
+            if (editBtn) { openExpenseModal(Number(editBtn.getAttribute('data-sp-edit-expense'))); return; }
 
             var delBtn = t.closest('[data-sp-delete-expense]');
-            if (delBtn) { askDeleteExpense(delBtn.getAttribute('data-sp-delete-expense')); return; }
+            if (delBtn) { askDeleteExpense(Number(delBtn.getAttribute('data-sp-delete-expense'))); return; }
 
             var removeBtn = t.closest('[data-sp-remove-member]');
-            if (removeBtn) { askRemoveMember(removeBtn.getAttribute('data-sp-remove-member')); return; }
+            if (removeBtn) { askRemoveMember(Number(removeBtn.getAttribute('data-sp-remove-member'))); return; }
 
             var payBtn = t.closest('[data-sp-pay-from]');
             if (payBtn) {
@@ -1192,10 +1115,17 @@
     }
 
     function init() {
-        state = loadState();
-        saveState();
+        refreshIcons();
+        if (!window.SPENDLY_AUTHENTICATED) {
+            showLoginRequired();
+            return;
+        }
         bindEvents();
-        renderAll();
+        loadGroups().catch(function (err) {
+            var main = $('#sp-main');
+            if (main) main.innerHTML = Spendly.loginCard('Could not load your groups', err.message || 'Try again later.');
+            refreshIcons();
+        });
     }
 
     if (document.readyState === 'loading') {

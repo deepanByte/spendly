@@ -1,9 +1,7 @@
-/* Daily Spending Streak — frontend only demo.
-   State lives in localStorage. No backend calls. */
+/* Daily Spending Streak — saves data to the Spendly API. */
 (function () {
     'use strict';
 
-    var STORAGE_KEY = 'spendly_streak_v1';
     var MAX_AMOUNT = 100000000;
     var MAX_LIMIT = 10000000;
     var MILESTONES = [3, 7, 14, 30, 60, 100];
@@ -20,7 +18,8 @@
         { id: 'a100', emoji: '\uD83D\uDE80', title: '100-Day Champion', req: 100, tone: 'amber', desc: '100 days within budget. An incredible run.' }
     ];
 
-    var state = null;
+    var state = { limit: 500, days: {}, bestStreak: 0, seenBadges: [], seeded: true };
+    var lastData = null;
     var calMonth = null;
     var pendingDate = null;
     var lastFocus = null;
@@ -40,7 +39,7 @@
     function pad(n) { return n < 10 ? '0' + n : '' + n; }
     function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
     function fromIso(s) { var p = String(s).split('-'); return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])); }
-    function todayIso() { return iso(new Date()); }
+    function todayIso() { return window.SPENDLY_TODAY || iso(new Date()); }
     function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
     function dayNum(d) { return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000); }
     function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
@@ -109,69 +108,111 @@
         setTimeout(remove, 4200);
     }
 
-    /* ---------------- storage & seed ---------------- */
+    /* ---------------- API sync ---------------- */
 
-    function buildSeed() {
-        var today = new Date();
-        function key(offset) { return iso(addDays(today, offset)); }
-        var days = {};
-        days[key(-5)] = { status: 'success', spent: 420, essential: 0, limit: 500, note: 'Packed lunch instead of eating out.', checkedAt: Date.now() };
-        days[key(-4)] = { status: 'success', spent: 380, essential: 0, limit: 500, note: 'No online shopping today.', checkedAt: Date.now() };
-        days[key(-3)] = { status: 'failed', spent: 760, essential: 0, limit: 500, note: 'Movie tickets and snacks with friends.', checkedAt: Date.now() };
-        days[key(-2)] = { status: 'success', spent: 460, essential: 140, limit: 500, note: 'Bought medicine for a cold. Essentials do not count.', checkedAt: Date.now() };
-        days[key(-1)] = { status: 'success', spent: 390, essential: 0, limit: 500, note: 'Walked home instead of taking a cab.', checkedAt: Date.now() };
-        return { limit: 500, days: days, bestStreak: 2, seenBadges: [], seeded: true };
+    function saveState() { /* Streak data is saved on the server through the API. */ }
+
+    function rowToLocal(row) {
+        return {
+            status: row.status,
+            spent: Spendly.paiseToRupees(row.spent_paise),
+            essential: Spendly.paiseToRupees(row.essential_paise),
+            limit: Spendly.paiseToRupees(row.limit_paise_snapshot),
+            note: row.note || '',
+            checkedAt: Date.parse(row.checked_at) || Date.now()
+        };
     }
 
-    function loadState() {
-        try {
-            var raw = localStorage.getItem(STORAGE_KEY);
-            if (raw) {
-                var parsed = JSON.parse(raw);
-                if (parsed && typeof parsed === 'object') {
-                    var limit = Number(parsed.limit);
-                    parsed.limit = isFinite(limit) && limit > 0 && limit <= MAX_LIMIT ? limit : 500;
-                    var cleanDays = {};
-                    if (parsed.days && typeof parsed.days === 'object') {
-                        Object.keys(parsed.days).forEach(function (k) {
-                            var r = parsed.days[k];
-                            if (!isIsoKey(k) || !r || typeof r !== 'object') return;
-                            var spent = Number(r.spent);
-                            if (!isFinite(spent) || spent < 0) spent = 0;
-                            var essential = Number(r.essential);
-                            if (!isFinite(essential) || essential < 0) essential = 0;
-                            var rowLimit = Number(r.limit);
-                            if (!isFinite(rowLimit) || rowLimit <= 0) rowLimit = parsed.limit;
-                            cleanDays[k] = {
-                                status: r.status === 'failed' ? 'failed' : 'success',
-                                spent: Math.min(spent, MAX_AMOUNT),
-                                essential: Math.min(essential, MAX_AMOUNT),
-                                limit: rowLimit,
-                                note: String(r.note || '').slice(0, 500),
-                                checkedAt: Number(r.checkedAt) || Date.now()
-                            };
-                        });
-                    }
-                    parsed.days = cleanDays;
-                    var best = Number(parsed.bestStreak);
-                    parsed.bestStreak = isFinite(best) && best > 0 ? Math.floor(best) : 0;
-                    if (!Array.isArray(parsed.seenBadges)) {
-                        parsed.seenBadges = ACHIEVEMENTS.filter(function (a) { return parsed.bestStreak >= a.req; }).map(function (a) { return a.id; });
-                    }
-                    return parsed;
-                }
-            }
-        } catch (e) { /* storage can fail; fall back to demo */ }
-        return buildSeed();
+    function monthKey(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1); }
+
+    function dataFromSummary(summary) {
+        state.limit = Spendly.paiseToRupees(summary.daily_limit_paise);
+        state.bestStreak = summary.best_streak || 0;
+        state.seenBadges = (summary.achievements || []).filter(function (a) { return a.seen; }).map(function (a) { return a.id; });
+        var tKey = summary.today;
+        (summary.weekly && summary.weekly.days ? summary.weekly.days : []).forEach(function (w) {
+            if (w.row) state.days[w.date] = rowToLocal(w.row);
+            else delete state.days[w.date];
+        });
+        var week = (summary.weekly && summary.weekly.days ? summary.weekly.days : []).map(function (w) {
+            return {
+                key: w.date,
+                date: fromIso(w.date),
+                row: w.row ? rowToLocal(w.row) : null,
+                spent: Spendly.paiseToRupees(w.spent_paise),
+                isToday: !!w.is_today,
+                milestone: w.milestone || 0
+            };
+        });
+        lastData = {
+            limit: state.limit,
+            totalSuccess: summary.total_success,
+            totalFailed: summary.total_failed,
+            totalSpent: Spendly.paiseToRupees(summary.total_spent_paise),
+            streak: summary.streak,
+            longest: summary.longest_streak,
+            best: summary.best_streak,
+            milestoneDates: summary.milestone_dates || {},
+            todayKey: tKey,
+            todayRow: summary.today_checkin ? rowToLocal(summary.today_checkin) : null,
+            todaySpent: Spendly.paiseToRupees(summary.today_spent_paise),
+            todayEssential: Spendly.paiseToRupees(summary.today_essential_paise),
+            remaining: Spendly.paiseToRupees(summary.remaining_paise),
+            pct: summary.pct_used,
+            week: week,
+            wSuccess: summary.weekly.success_days,
+            wFailed: summary.weekly.failed_days,
+            wConfirmed: summary.weekly.confirmed_days,
+            wMax: Spendly.paiseToRupees(summary.weekly.max_spent_paise),
+            avg: Spendly.paiseToRupees(summary.weekly.avg_spent_paise),
+            adherence: summary.weekly.adherence_pct
+        };
+        return lastData;
     }
 
-    function saveState() {
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
+    function loadCalendarMonth(monthDate) {
+        return Spendly.get('/api/v1/streak/calendar?month=' + monthKey(monthDate)).then(function (body) {
+            (body.days || []).forEach(function (d) {
+                if (d.checkin) state.days[d.date] = rowToLocal(d.checkin);
+                else delete state.days[d.date];
+            });
+            return body;
+        });
+    }
+
+    function refreshData() {
+        var month = calMonth || monthStart(fromIso(todayIso()));
+        return Promise.all([
+            Spendly.get('/api/v1/streak/summary'),
+            loadCalendarMonth(month)
+        ]).then(function (results) {
+            calMonth = month;
+            dataFromSummary(results[0]);
+            renderAll();
+            return results[0];
+        });
+    }
+
+    function showLoginRequired() {
+        var loading = $('#ds-loading');
+        var main = $('#ds-main');
+        var content = $('.ds-content') || $('.np-content');
+        if (loading) loading.hidden = true;
+        if (main) main.hidden = true;
+        if (content) {
+            content.innerHTML = Spendly.loginCard('Sign in to track your Daily Streak', 'Your daily limit, check-ins and achievements are saved to your Spendly account.');
+        }
+        refreshIcons();
     }
 
     /* ---------------- streak logic ---------------- */
 
     function computeData() {
+        if (lastData) return lastData;
+        return computeLocalData();
+    }
+
+    function computeLocalData() {
         var limit = state.limit;
         var keys = Object.keys(state.days).filter(isIsoKey).sort();
         var totalSuccess = 0, totalFailed = 0, totalSpent = 0;
@@ -707,16 +748,14 @@
         if (val > MAX_LIMIT) return showError('#ds-budget-error', 'Daily limit is too large.');
         val = Math.round(val * 100) / 100;
         hideError('#ds-budget-error');
-        state.limit = val;
-        var todayRow = state.days[todayIso()];
-        if (todayRow) {
-            todayRow.limit = val;
-            todayRow.status = (Number(todayRow.spent) || 0) <= val ? 'success' : 'failed';
-        }
-        saveState();
-        closeModal($('#ds-budget-modal'));
-        renderAll();
-        toast('Daily budget updated to ' + money(val) + '.', 'success');
+        Spendly.put('/api/v1/streak/budget', { daily_limit_paise: Spendly.rupeesToPaise(val) }).then(function () {
+            closeModal($('#ds-budget-modal'));
+            return refreshData();
+        }).then(function () {
+            toast('Daily budget updated to ' + money(val) + '.', 'success');
+        }).catch(function (err) {
+            showError('#ds-budget-error', err.message || 'Could not update the budget. Try again.');
+        });
     }
 
     /* ---------------- check-in modal ---------------- */
@@ -828,59 +867,63 @@
         hideError('#ds-checkin-error');
 
         var wasExisting = !!state.days[key];
-        state.days[key] = {
-            status: outcome,
-            spent: spent,
-            essential: essential,
-            limit: limit,
+        Spendly.put('/api/v1/streak/checkins/' + key, {
+            spent_paise: Spendly.rupeesToPaise(spent),
+            essential_paise: Spendly.rupeesToPaise(essential),
             note: note,
-            checkedAt: Date.now()
-        };
-
-        var data = computeData();
-        var newly = ACHIEVEMENTS.filter(function (a) {
-            return data.best >= a.req && state.seenBadges.indexOf(a.id) === -1;
+            outcome: outcome
+        }).then(function (result) {
+            var newly = result.newly_unlocked || [];
+            newly.forEach(function (a) { newBadges[a.id] = true; });
+            closeModal($('#ds-checkin-modal'));
+            return refreshData().then(function () {
+                var after = computeData();
+                if (outcome === 'success') {
+                    var msg = 'Check-in saved. You stayed within your ' + money(limit) + ' daily budget.';
+                    if (after.streak > 1) msg += ' Current streak: ' + plural(after.streak, 'day') + '.';
+                    toast(msg, 'success');
+                } else {
+                    toast('Check-in saved. You went ' + money(spent - limit) + ' over budget. Tomorrow is a fresh start.', 'warning');
+                }
+                if (result.milestone_reached) {
+                    toast('Milestone reached: ' + result.milestone_reached + '-day streak!', 'success');
+                }
+                ACHIEVEMENTS.forEach(function (a) {
+                    if (newly.some(function (n) { return n.id === a.id; })) {
+                        toast('Achievement unlocked: ' + a.emoji + ' ' + a.title + '!', 'success');
+                    }
+                });
+                if (!after.todayRow && key !== todayIso()) {
+                    toast('Entry ' + (wasExisting ? 'updated' : 'added') + ' for ' + prettyDate(key) + '.', 'info');
+                }
+            });
+        }).catch(function (err) {
+            showError('#ds-checkin-error', err.message || 'Could not save the check-in. Try again.');
         });
-        newly.forEach(function (a) { newBadges[a.id] = true; });
-        state.bestStreak = data.best;
-        state.seenBadges = ACHIEVEMENTS.filter(function (a) { return data.best >= a.req; }).map(function (a) { return a.id; });
-        saveState();
-
-        closeModal($('#ds-checkin-modal'));
-        renderAll();
-
-        var after = computeData();
-        if (outcome === 'success') {
-            var msg = 'Check-in saved. You stayed within your ' + money(limit) + ' daily budget.';
-            if (after.streak > 1) msg += ' Current streak: ' + plural(after.streak, 'day') + '.';
-            toast(msg, 'success');
-        } else {
-            toast('Check-in saved. You went ' + money(spent - limit) + ' over budget. Tomorrow is a fresh start.', 'warning');
-        }
-        if (after.milestoneDates[key]) {
-            toast('Milestone reached: ' + after.milestoneDates[key] + '-day streak!', 'success');
-        }
-        newly.forEach(function (a) {
-            toast('Achievement unlocked: ' + a.emoji + ' ' + a.title + '!', 'success');
-        });
-        if (!after.todayRow && key !== todayIso()) {
-            toast('Entry ' + (wasExisting ? 'updated' : 'added') + ' for ' + prettyDate(key) + '.', 'info');
-        }
     }
 
     /* ---------------- calendar ---------------- */
 
     function shiftMonth(delta) {
-        if (!calMonth) calMonth = monthStart(new Date());
-        calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + delta, 1);
-        renderCalendar(computeData());
-        refreshIcons();
+        if (!calMonth) calMonth = monthStart(fromIso(todayIso()));
+        var next = new Date(calMonth.getFullYear(), calMonth.getMonth() + delta, 1);
+        calMonth = next;
+        loadCalendarMonth(next).then(function () {
+            renderCalendar(computeData());
+            refreshIcons();
+        }).catch(function (err) {
+            toast(err.message || 'Could not load the calendar.', 'error');
+        });
     }
 
     function resetCalendarMonth() {
-        calMonth = monthStart(new Date());
-        renderCalendar(computeData());
-        refreshIcons();
+        calMonth = monthStart(fromIso(todayIso()));
+        loadCalendarMonth(calMonth).then(function () {
+            renderCalendar(computeData());
+            refreshIcons();
+        }).catch(function (err) {
+            toast(err.message || 'Could not load the calendar.', 'error');
+        });
     }
 
     function detailRow(icon, label, value) {
@@ -1028,17 +1071,25 @@
     }
 
     function init() {
-        state = loadState();
-        bindEvents();
         refreshIcons();
-
-        setTimeout(function () {
-            var loading = $('#ds-loading');
-            var main = $('#ds-main');
+        if (!window.SPENDLY_AUTHENTICATED) {
+            showLoginRequired();
+            return;
+        }
+        bindEvents();
+        var loading = $('#ds-loading');
+        var main = $('#ds-main');
+        refreshData().then(function () {
             if (loading) loading.hidden = true;
             if (main) main.hidden = false;
-            renderAll();
-        }, 480);
+        }).catch(function (err) {
+            if (loading) loading.hidden = true;
+            if (main) {
+                main.hidden = false;
+                main.innerHTML = Spendly.loginCard('Could not load your streak', err.message || 'Try again later.');
+            }
+            refreshIcons();
+        });
     }
 
     if (document.readyState === 'loading') {
